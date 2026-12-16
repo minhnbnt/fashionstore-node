@@ -57,3 +57,13 @@ jobs:
           tags: |
             ghcr.io/minhnbnt/fashionstore-ai-backend:latest
             ghcr.io/minhnbnt/fashionstore-ai-backend:${{ github.sha }}
+
+      - name: Build and push upload-gc-worker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/upload-gc-worker/Dockerfile
+          push: ${{ github.event_name == 'push' }}
+          tags: |
+            ghcr.io/minhnbnt/fashionstore-upload-gc-worker:latest
+            ghcr.io/minhnbnt/fashionstore-upload-gc-worker:${{ github.sha }}

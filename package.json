@@ -5,11 +5,11 @@
   "type": "module",
   "scripts": {
     "codegen": "pnpm --filter embed-worker-node proto:gen && pnpm --filter ai-backend codegen",
-    "check": "pnpm --filter embed-worker-node check && pnpm --filter ai-backend check",
-    "test": "pnpm --filter embed-worker-node test && pnpm --filter ai-backend test",
-    "build": "pnpm --filter embed-worker-node build && pnpm --filter ai-backend build",
-    "format": "pnpm --filter embed-worker-node format && pnpm --filter ai-backend format",
-    "format:check": "pnpm --filter embed-worker-node format:check && pnpm --filter ai-backend format:check"
+    "check": "pnpm --filter embed-worker-node check && pnpm --filter ai-backend check && pnpm --filter upload-gc-worker-node check",
+    "test": "pnpm --filter embed-worker-node test && pnpm --filter ai-backend test && pnpm --filter upload-gc-worker-node test",
+    "build": "pnpm --filter embed-worker-node build && pnpm --filter ai-backend build && pnpm --filter upload-gc-worker-node build",
+    "format": "pnpm --filter embed-worker-node format && pnpm --filter ai-backend format && pnpm --filter upload-gc-worker-node format",
+    "format:check": "pnpm --filter embed-worker-node format:check && pnpm --filter ai-backend format:check && pnpm --filter upload-gc-worker-node format:check"
   },
   "devEngines": {
     "packageManager": {
