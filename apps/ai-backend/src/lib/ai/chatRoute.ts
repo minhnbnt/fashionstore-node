@@ -13,7 +13,8 @@ import { agentRequestContextSchema } from "./context";
 
 import type { AgentUIMessage } from "./agent";
 
-/** Đăng ký POST /api/chat — middleware auth của /api đã bảo đảm header hợp lệ. */
+/** Đăng ký POST /api/chat. KHÔNG tự kiểm tra Authorization: middleware /api (nếu bật)
+ *  đã xác thực, còn khi auth tắt thì header đi thẳng xuống tool (có thể không có). */
 export function registerChatRoute(app: Express): void {
   app.post("/api/chat", async function (req, res) {
     const body: unknown = req.body;
@@ -38,8 +39,7 @@ export function registerChatRoute(app: Express): void {
       return;
     }
 
-    // Không check undefined: middleware /api chặn 401 trước khi tới handler.
-    const authorization = req.headers.authorization as string;
+    const authorization = req.headers.authorization;
     const messages = bodyMessages as AgentUIMessage[];
 
     const provider = createOpenAICompatible({

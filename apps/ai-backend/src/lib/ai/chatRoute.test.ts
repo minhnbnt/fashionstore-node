@@ -189,6 +189,50 @@ describe("POST /api/chat", function () {
     }
   });
 
+  it("chạy được khi không có Authorization và không gửi header rỗng tới store API", async function () {
+    let calls = 0;
+    holder.model = new MockLanguageModelV4({
+      doStream: async function () {
+        calls += 1;
+        if (calls === 1) {
+          return {
+            stream: simulateReadableStream({
+              chunks: [
+                {
+                  type: "tool-call",
+                  toolCallId: "tc-anon",
+                  toolName: "showProducts",
+                  input: JSON.stringify({ productIds: ["p1"] }),
+                } as never,
+                finishChunk("tool-calls") as never,
+              ],
+            }),
+          };
+        }
+        return {
+          stream: simulateReadableStream({
+            chunks: [finishChunk("stop") as never],
+          }),
+        };
+      },
+    });
+
+    const { url, close } = await listen(makeApp());
+    try {
+      const response = await fetch(`${url}/api/chat`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ messages: messagesFixture(), context: contextFixture() }),
+      });
+      await response.text();
+
+      expect(response.status).toBe(200);
+      expect(batchMock.mock.calls[0]?.[1]).toStrictEqual({ headers: {} });
+    } finally {
+      await close();
+    }
+  });
+
   it("getPageContext trả context của request, không đọc từ message", async function () {
     let systemText = "";
     let calls = 0;

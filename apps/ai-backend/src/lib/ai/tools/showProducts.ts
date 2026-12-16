@@ -3,6 +3,7 @@ import { tool } from "ai";
 import { z } from "zod";
 
 import { priceInfo, takeData } from "../../api/apiAdapters";
+import { authHeaders } from "../../api/authHeaders";
 
 import type { ProductResponse } from "../../../../generated/model/productResponse";
 import type { ProductSummaryResponse } from "../../../../generated/model/productSummaryResponse";
@@ -43,8 +44,8 @@ export interface ShowToolOutput {
 }
 
 /** Tool hiện sản phẩm cho khách trong khung chat: render card từ id đã tìm. */
-export function createShowProductsTool(config: { authorization: string }) {
-  const options = { headers: { authorization: config.authorization } };
+export function createShowProductsTool(config: { authorization?: string }) {
+  const options = { headers: authHeaders(config.authorization) };
   return tool({
     description:
       "Hiển thị danh sách sản phẩm cho khách trong khung chat. Gọi sau khi đã tìm bằng searchProducts; truyền 3 id sản phẩm phù hợp nhất từ kết quả tìm kiếm nếu có đủ (hoặc toàn bộ nếu ít hơn 3), không được bịa id.",

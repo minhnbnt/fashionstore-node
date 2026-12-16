@@ -4,6 +4,7 @@ import { tool } from "ai";
 import { z } from "zod";
 
 import { takeData } from "../../api/apiAdapters";
+import { authHeaders } from "../../api/authHeaders";
 
 import type { SearchFilters } from "../agent";
 import type { ProductSummaryResponse } from "../../../../generated/model/productSummaryResponse";
@@ -125,14 +126,14 @@ export function toSearchParams(input: SearchToolInput): SearchParams {
 }
 
 /** Tool tìm sản phẩm: tra dữ liệu qua /api/search/products, khách không thấy trực tiếp. */
-export function createSearchProductsTool(config: { authorization: string }) {
+export function createSearchProductsTool(config: { authorization?: string }) {
   return tool({
     description:
       "Tìm sản phẩm trong cửa hàng theo từ khóa và bộ lọc (danh mục, khoảng giá, size, màu). Trả về danh sách sản phẩm khớp kèm tổng số kết quả.",
     inputSchema: searchProductsInputSchema,
     execute: async function (input): Promise<SearchToolOutput> {
       const payload = takeData(
-        await search(toSearchParams(input), { headers: { authorization: config.authorization } }),
+        await search(toSearchParams(input), { headers: authHeaders(config.authorization) }),
       );
       return {
         total: payload.total ?? 0,

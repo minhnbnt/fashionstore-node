@@ -3,6 +3,7 @@ import { tool } from "ai";
 import { z } from "zod";
 
 import { takeData } from "../../api/apiAdapters";
+import { authHeaders } from "../../api/authHeaders";
 
 import type { ImageResponse } from "../../../../generated/model/imageResponse";
 import type { ProductResponse } from "../../../../generated/model/productResponse";
@@ -88,14 +89,14 @@ export function toProductDetailOutput(payload: ProductResponse): AgentProductDet
 }
 
 /** Tool xem chi tiết sản phẩm theo id (khách đang xem ở trang chi tiết). */
-export function createGetProductDetailTool(config: { authorization: string }) {
+export function createGetProductDetailTool(config: { authorization?: string }) {
   return tool({
     description:
       "Xem chi tiết sản phẩm theo id: giá, size/màu còn hàng, chất liệu, mô tả, đánh giá. Dùng khi khách hỏi về sản phẩm đang xem ở trang chi tiết.",
     inputSchema: getProductDetailInputSchema,
     execute: async function (input): Promise<AgentProductDetailOutput> {
       const payload = takeData(
-        await detail1(input.productId, { headers: { authorization: config.authorization } }),
+        await detail1(input.productId, { headers: authHeaders(config.authorization) }),
       );
       return toProductDetailOutput(payload);
     },

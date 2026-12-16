@@ -33,4 +33,18 @@ describe("createListCategoriesTool", () => {
     });
     expect(output).toEqual({ categories: [{ slug: "ao", name: "Áo" }] });
   });
+
+  it("không gửi header authorization khi request không có token", async function () {
+    listCategoriesMock.mockResolvedValue({
+      status: 200,
+      data: [{ id: "1", slug: "ao", name: "Áo", productCount: 5 }],
+    });
+
+    const tool = createListCategoriesTool({ authorization: undefined });
+    const output = await tool.execute?.({}, executeOptions());
+
+    expect(listCategoriesMock).toHaveBeenCalledWith({ headers: {} });
+    expect(listCategoriesMock.mock.calls[0]?.[0]).toStrictEqual({ headers: {} });
+    expect(output).toEqual({ categories: [{ slug: "ao", name: "Áo" }] });
+  });
 });

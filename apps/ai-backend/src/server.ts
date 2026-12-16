@@ -1,9 +1,10 @@
-import { auth, UnauthorizedError } from "express-oauth2-jwt-bearer";
 import cors from "cors";
 import express from "express";
 import type { NextFunction, Request, Response } from "express";
+import { UnauthorizedError } from "express-oauth2-jwt-bearer";
 
 import { registerChatRoute } from "./lib/ai/chatRoute";
+import { registerAuth } from "./lib/auth/registerAuth";
 
 import { loadEnvFile } from "node:process";
 
@@ -20,13 +21,7 @@ app.get("/health", (_req, res) => {
   res.json({ status: "ok", service: "ai-backend" });
 });
 
-app.use(
-  "/api",
-  auth({
-    issuerBaseURL: process.env.GOTRUE_URL ?? "http://localhost:9999",
-    audience: process.env.GOTRUE_JWT_AUD ?? "authenticated",
-  }),
-);
+registerAuth(app);
 
 registerChatRoute(app);
 

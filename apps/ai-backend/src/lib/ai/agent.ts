@@ -36,7 +36,7 @@ export function buildSystemPrompt(): string {
 }
 
 /** Tám tool của agent: 4 tool find/hiện sản phẩm + tool đọc context + 3 tool ảnh. */
-export function createAgentTools(config: { authorization: string; context: AgentRequestContext }) {
+export function createAgentTools(config: { authorization?: string; context: AgentRequestContext }) {
   return {
     searchProducts: createSearchProductsTool({ authorization: config.authorization }),
     listCategories: createListCategoriesTool({ authorization: config.authorization }),
