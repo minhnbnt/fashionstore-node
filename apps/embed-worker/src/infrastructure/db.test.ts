@@ -37,7 +37,8 @@ describe("PostgresProductImageRepository", () => {
       uploadId: "upload-1",
       s3Key: "images/a.jpg",
     });
-    expect(query.mock.calls[0][0]).toContain("FROM product_image pi");
+    expect(query.mock.calls[0][0]).toContain("FROM catalog.product_image pi");
+    expect(query.mock.calls[0][0]).toContain("JOIN upload.upload u");
     expect(query.mock.calls[0][1]).toEqual(["img-1"]);
   });
 
