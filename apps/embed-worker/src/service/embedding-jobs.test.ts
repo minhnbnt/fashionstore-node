@@ -100,6 +100,27 @@ describe("EmbeddingJobProcessor", () => {
     expect(Math.abs(Math.sqrt(stored.reduce((sum, x) => sum + x * x, 0)) - 1)).toBeLessThan(1e-6);
   });
 
+  it("fetch + decode ảnh chạy song song, nhiều get() cùng lúc", async () => {
+    const jobs = Array.from({ length: 8 }, (_, index) => job(String(index + 1)));
+    const fake = fakes(jobs);
+    let inFlight = 0;
+    let peak = 0;
+    fake.images.get = vi.fn().mockImplementation(async () => {
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      inFlight -= 1;
+      return imageBuffer;
+    });
+
+    await processor(fake).processBatch(16);
+
+    expect(peak).toBeGreaterThanOrEqual(4);
+    expect(fake.calls.embed).toHaveBeenCalledTimes(1);
+    expect(fake.calls.embed.mock.calls[0][0]).toHaveLength(8);
+    expect(fake.calls.archive).toHaveBeenCalledTimes(8);
+  });
+
   it("S3 lỗi ở read_ct 1: để message, không ghi error", async () => {
     const fake = fakes([job("1", 1)], { imageError: true });
 
