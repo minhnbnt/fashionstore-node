@@ -9,9 +9,6 @@ const schema = z.object({
   DATABASE_URL: z.string().default("postgresql://postgres:postgres@localhost:5432/fashionstore"),
   S3_ENDPOINT_URL: z.string().default("http://localhost:9000"),
   S3_BUCKET: z.string().default("fashionstore"),
-  S3_ACCESS_KEY: z.string().default("fashionstore"),
-  S3_SECRET_KEY: z.string().default("passwordpassword"),
-  S3_REGION: z.string().default("us-east-1"),
   MODEL_ID: z.string().default("ff13/fashion-clip"),
   MODEL_REVISION: z.string().default("0f99955d944c39bfd9d035a02ac273c7a44a406b"),
   HF_HOME: z.string().optional(),
@@ -36,9 +33,6 @@ export interface Settings {
   databaseUrl: string;
   s3EndpointUrl: string;
   s3Bucket: string;
-  s3AccessKey: string;
-  s3SecretKey: string;
-  s3Region: string;
   modelId: string;
   modelRevision: string;
   modelCacheDir: string | undefined;
@@ -61,9 +55,6 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
     databaseUrl: values.DATABASE_URL,
     s3EndpointUrl: values.S3_ENDPOINT_URL,
     s3Bucket: values.S3_BUCKET,
-    s3AccessKey: values.S3_ACCESS_KEY,
-    s3SecretKey: values.S3_SECRET_KEY,
-    s3Region: values.S3_REGION,
     modelId: values.MODEL_ID,
     modelRevision: values.MODEL_REVISION,
     modelCacheDir: values.HF_HOME,
