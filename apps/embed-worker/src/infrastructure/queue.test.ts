@@ -62,7 +62,10 @@ describe("PgmqJobQueue", () => {
     const jobs = await queue.readBatch(16, 60);
 
     expect(jobs.map((job) => job.msgId)).toEqual(["11"]);
-    expect(query).toHaveBeenCalledWith("SELECT pgmq.archive($1, $2)", ["embed_jobs", "10"]);
+    expect(query).toHaveBeenCalledWith("SELECT pgmq.archive($1::text, $2::bigint)", [
+      "embed_jobs",
+      "10",
+    ]);
   });
 
   it("long-poll hỏi lại mỗi interval rồi trả khi có message", async () => {
@@ -103,7 +106,7 @@ describe("PgmqJobQueue", () => {
 
     await queue.archive(job);
 
-    expect(query).toHaveBeenCalledWith("SELECT pgmq.archive($1, $2)", [
+    expect(query).toHaveBeenCalledWith("SELECT pgmq.archive($1::text, $2::bigint)", [
       "embed_jobs",
       "9007199254740993",
     ]);
