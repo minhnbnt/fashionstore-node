@@ -16,6 +16,31 @@ interface ProcessorOptions {
   visibilityTimeoutS?: number;
 }
 
+const PREPARE_CONCURRENCY = 8;
+
+// Worker-pool: chạy fn đồng thời tối đa `limit` item, giữ nguyên thứ tự kết quả
+// (kết quả[i] tương ứng items[i] — vector ghép đúng ảnh khi model trả theo mảng).
+async function mapLimit<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = [];
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    for (;;) {
+      const index = next;
+      next += 1;
+      if (index >= items.length) {
+        return;
+      }
+      results[index] = await fn(items[index]);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
 export class EmbeddingJobProcessor {
   private readonly jobs: JobQueue;
   private readonly images: ImageStore;
@@ -45,33 +70,10 @@ export class EmbeddingJobProcessor {
       return 0;
     }
 
-    const ready: Array<[QueuedJob, DecodedImage]> = [];
-    for (const job of jobs) {
-      const current = await this.repository.getImage(job.productImageId);
-      if (current === null) {
-        console.info(`job ${job.msgId}: image row is gone, archiving`);
-        await this.jobs.archive(job);
-        continue;
-      }
-      if (current.uploadId !== job.uploadId) {
-        console.info(`job ${job.msgId}: image was replaced, archiving stale job`);
-        await this.jobs.archive(job);
-        continue;
-      }
-
-      const image = await this.openImage(job);
-      if (image !== null) {
-        ready.push([job, image]);
-        continue;
-      }
-      if (job.readCt < this.maxAttempts) {
-        continue;
-      }
-      const error = `embedding failed after ${job.readCt} attempts: image missing or undecodable`;
-      await this.repository.setEmbedError(job, error);
-      await this.jobs.archive(job);
-      console.warn(`job ${job.msgId} failed permanently: ${error}`);
-    }
+    const prepared = await mapLimit(jobs, PREPARE_CONCURRENCY, (job) => this.prepare(job));
+    const ready = prepared
+      .filter((entry): entry is { job: QueuedJob; image: DecodedImage } => entry.image !== null)
+      .map((entry) => [entry.job, entry.image] as [QueuedJob, DecodedImage]);
 
     if (ready.length > 0) {
       let vectors: Float32Array[];
@@ -99,6 +101,35 @@ export class EmbeddingJobProcessor {
       console.info(`embedded ${ready.length} image(s)`);
     }
     return jobs.length;
+  }
+
+  // Chuẩn bị từng job: kiểm tra row còn sống + đúng upload, fetch + decode ảnh.
+  // Side effect (archive/setEmbedError) giữ nguyên ngữ nghĩa cũ, chỉ chạy song song.
+  private async prepare(job: QueuedJob): Promise<{ job: QueuedJob; image: DecodedImage | null }> {
+    const current = await this.repository.getImage(job.productImageId);
+    if (current === null) {
+      console.info(`job ${job.msgId}: image row is gone, archiving`);
+      await this.jobs.archive(job);
+      return { job, image: null };
+    }
+    if (current.uploadId !== job.uploadId) {
+      console.info(`job ${job.msgId}: image was replaced, archiving stale job`);
+      await this.jobs.archive(job);
+      return { job, image: null };
+    }
+
+    const image = await this.openImage(job);
+    if (image !== null) {
+      return { job, image };
+    }
+    if (job.readCt < this.maxAttempts) {
+      return { job, image: null };
+    }
+    const error = `embedding failed after ${job.readCt} attempts: image missing or undecodable`;
+    await this.repository.setEmbedError(job, error);
+    await this.jobs.archive(job);
+    console.warn(`job ${job.msgId} failed permanently: ${error}`);
+    return { job, image: null };
   }
 
   private async failPending(jobs: QueuedJob[], reason: string): Promise<void> {
