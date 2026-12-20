@@ -91,6 +91,8 @@ export class PgmqJobQueue implements JobQueue {
   }
 
   private async archiveById(msgId: string): Promise<void> {
-    await this.pool.query("SELECT pgmq.archive($1, $2)", [this.queueName, msgId]);
+    // pgmq.archive có 2 overload (text,bigint) và (text,bigint[]): param không
+    // cast kiểu sẽ bị "function is not unique" (42P13) khi $2 là unknown.
+    await this.pool.query("SELECT pgmq.archive($1::text, $2::bigint)", [this.queueName, msgId]);
   }
 }
