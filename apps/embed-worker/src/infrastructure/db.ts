@@ -32,8 +32,8 @@ export class PostgresProductImageRepository implements ProductImageRepository {
   async getImage(productImageId: string): Promise<ProductImageRef | null> {
     const { rows } = await this.db.connection.query(
       `SELECT pi.id, pi.product_id, pi.upload_id, u.s3_key
-       FROM product_image pi
-       JOIN upload u ON u.id = pi.upload_id
+       FROM catalog.product_image pi
+       JOIN upload.upload u ON u.id = pi.upload_id
        WHERE pi.id = $1`,
       [productImageId],
     );
@@ -51,10 +51,10 @@ export class PostgresProductImageRepository implements ProductImageRepository {
 
   async upsertEmbedding(job: QueuedJob, vector: Float32Array, model: string): Promise<boolean> {
     const result = await this.db.connection.query(
-      `INSERT INTO product_embedding
+      `INSERT INTO catalog.product_embedding
           (product_image_id, product_id, upload_id, embedding, model)
        SELECT pi.id, pi.product_id, pi.upload_id, $3::vector, $4
-       FROM product_image pi
+       FROM catalog.product_image pi
        WHERE pi.id = $1 AND pi.upload_id = $2
        ON CONFLICT (product_image_id) DO UPDATE SET
           embedding = EXCLUDED.embedding,
@@ -69,10 +69,10 @@ export class PostgresProductImageRepository implements ProductImageRepository {
 
   async setEmbedError(job: QueuedJob, error: string): Promise<void> {
     await this.db.connection.query(
-      `INSERT INTO product_embedding
+      `INSERT INTO catalog.product_embedding
           (product_image_id, product_id, upload_id, embed_error)
        SELECT pi.id, pi.product_id, pi.upload_id, $3
-       FROM product_image pi
+       FROM catalog.product_image pi
        WHERE pi.id = $1 AND pi.upload_id = $2
        ON CONFLICT (product_image_id) DO UPDATE SET
           embedding = NULL,
