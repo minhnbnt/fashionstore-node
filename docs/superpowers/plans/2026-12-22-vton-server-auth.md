@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Khoá server model try-on (:10200) bằng 2 lớp độc lập — bind `127.0.0.1` + API key (`Authorization: Bearer`) — với ai-backend truyền key tự động.
+**Goal:** Khoá server model try-on (:10200) bằng API key (`Authorization: Bearer`) — với ai-backend truyền key tự động; server luôn bind `0.0.0.0` (ruling owner).
 
-**Architecture:** `script.py` fail-fast khi thiếu `VTON_API_KEY`, dùng `auth_dependency` của `gr.mount_gradio_app` (trả `None` → 401 cả mounted app). ai-backend đọc `VTON_API_KEY` (lazy throw khi thiếu) và truyền vào `Client.connect(url, { token })` — đã xác minh source `@gradio/client` v2.8: header `Authorization: Bearer <token>` gửi ở config/view_api/upload/predict.
+**Architecture:** `script.py` dùng `auth_dependency` của `gr.mount_gradio_app` (trả `None` → 401 cả mounted app) khi CÓ key, không key thì API không xác thực; luôn bind `0.0.0.0` (ruling owner 2026-12-22: chấp nhận lộ port khi chưa đặt key). ai-backend đọc `VTON_API_KEY` — có key thì truyền vào `Client.connect(url, { token })`, thiếu thì connect không token (ruling owner) — đã xác minh source `@gradio/client` v2.8: header `Authorization: Bearer <token>` gửi ở config/view_api/upload/predict.
 
 **Tech Stack:** Gradio (`mount_gradio_app` + `auth_dependency`), Python 3 + uvicorn, `@gradio/client` 2.8, vitest (`vite-plus/test`).
 
@@ -24,7 +24,7 @@
 2. GET `/` (UI Gradio) không key khi server có key → 401 — từ `auth_dependency` (docs Gradio); verify tay khi deploy.
 3. Key phải truyền nguyên văn, không mutate — **Task 1** test assert exact string.
 4. `VTON_API_KEY` rỗng/khoảng trắng ở backend phải coi là thiếu → không gửi token — **Task 1** test.
-5. Bind theo key: có key → `0.0.0.0`, không key → `127.0.0.1` (tránh mở GPU không mật khẩu ra mạng) — logic ở `script.py`, log trạng thái lúc start; verify tay khi deploy.
+5. Luôn bind `0.0.0.0` kể cả khi không key (ruling owner 2026-12-22: "kệ") — logic ở `script.py`, log trạng thái auth lúc start; verify tay khi deploy.
 
 ---
 
@@ -103,14 +103,14 @@ git add apps/ai-backend/src/lib/ai/tools/tryOn.ts apps/ai-backend/src/lib/ai/too
 git commit -m "feat(tryon): truyền VTON_API_KEY tới server model qua Bearer token"
 ```
 
-### Task 2: `script.py` — auth theo key + bind theo key
+### Task 2: `script.py` — auth theo key + luôn bind 0.0.0.0
 
 **Files:**
 - Modify: `/home/minhnbnt/script.py` (block cuối, từ `from fastapi import FastAPI` tới hết `uvicorn.run`)
 
 **Interfaces:**
 - Consumes: `space` (gr.Interface sẵn có, `api_name="process_images"`).
-- Produces: có key → bind `0.0.0.0`, mọi request thiếu/sai `Authorization: Bearer $VTON_API_KEY` → 401; không key → bind `127.0.0.1`, API không xác thực.
+- Produces: có key → mọi request thiếu/sai `Authorization: Bearer $VTON_API_KEY` → 401; không key → API không xác thực; luôn bind `0.0.0.0` (ruling owner).
 
 - [ ] **Step 1: Backup** — `cp /home/minhnbnt/script.py /tmp/opencode/script.py.bak`
 
@@ -121,10 +121,9 @@ import os
 from fastapi import FastAPI, Request
 import uvicorn
 
-# Có key -> bắt Authorization: Bearer <key> + bind 0.0.0.0 (gọi từ máy khác);
-# không key -> API không xác thực + bind 127.0.0.1 (dev local).
+# Có key -> bắt Authorization: Bearer <key>; không key -> API không xác thực (dev).
+# Luôn bind 0.0.0.0 (ruling owner 2026-12-22: server deploy máy khác, kệ lộ port).
 VTON_API_KEY = os.environ.get("VTON_API_KEY", "").strip()
-BIND_HOST = "0.0.0.0" if VTON_API_KEY else "127.0.0.1"
 
 def _check_api_key(request: Request):
     if not VTON_API_KEY:
@@ -137,13 +136,13 @@ app = FastAPI()
 app = gr.mount_gradio_app(app, space, path="/", auth_dependency=_check_api_key)
 
 if VTON_API_KEY:
-    print(f"vton server: auth BẬT — bind {BIND_HOST}:10200, request phải mang Bearer key")
+    print("vton server: auth BẬT — bind 0.0.0.0:10200, request phải mang Bearer key")
 else:
-    print("vton server: auth TẮT — bind 127.0.0.1:10200, chỉ máy cục bộ; đặt VTON_API_KEY để mở cho máy khác")
+    print("vton server: auth TẮT — bind 0.0.0.0:10200, API KHÔNG xác thực; đặt VTON_API_KEY để bật auth")
 
 uvicorn.run(
     app,
-    host=BIND_HOST,
+    host="0.0.0.0",
     port=10200,
     reload=False
 )
