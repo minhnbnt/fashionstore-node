@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { uploadImage } from "../../storage/s3";
 
-export const DEFAULT_VTON_API_URL = "http://localhost:8001";
+export const DEFAULT_VTON_API_URL = "http://localhost:10200";
 
 const FAILED_MESSAGE = "Tạo ảnh thử đồ thất bại, vui lòng thử lại sau.";
 
@@ -45,9 +45,13 @@ export const tryOnInputSchema = z.object({
   garmentImageUrl: httpImage(
     "Link ảnh garment thử đồ của sản phẩm, lấy từ getProductDetail (garmentUrl) hoặc ảnh trang phục khách cung cấp",
   ),
-  mode: z
-    .enum(["top", "bottom", "full"])
-    .describe("Chế độ thử đồ: top = chỉ đổi áo, bottom = chỉ đổi quần, full = đổi cả bộ"),
+  prompt: z
+    .string()
+    .min(1)
+    .max(500)
+    .describe(
+      "Chỉ dẫn chỉnh sửa bằng TIẾNG ANH cho model thử đồ, ví dụ: 'change the white t-shirt into a long-sleeve black blazer, keep the trousers, pose and background unchanged'",
+    ),
 });
 
 export type TryOnToolInput = z.infer<typeof tryOnInputSchema>;
@@ -59,7 +63,12 @@ export interface TryOnToolOutput {
   };
 }
 
-function extractUrlFromItem(item: unknown): string | null {
+/** Gradio đôi khi chỉ trả path file cục bộ thay vì url hoàn chỉnh. */
+function gradioPathToUrl(rawPath: string, baseUrl: string): string {
+  return baseUrl.replace(/\/+$/, "") + "/gradio_api/file=" + rawPath.replace(/^\/+/, "");
+}
+
+function extractUrlFromItem(item: unknown, baseUrl: string): string | null {
   if (typeof item === "string") {
     if (item !== "") {
       return item;
@@ -69,21 +78,27 @@ function extractUrlFromItem(item: unknown): string | null {
   if (item === null || typeof item !== "object") {
     return null;
   }
-  const record = item as { url?: unknown; image?: unknown };
+  const record = item as { url?: unknown; path?: unknown; image?: unknown };
   if (typeof record.url === "string" && record.url !== "") {
     return record.url;
   }
+  if (typeof record.path === "string" && record.path.trim() !== "") {
+    return gradioPathToUrl(record.path.trim(), baseUrl);
+  }
   if (record.image !== null && typeof record.image === "object") {
-    const imageUrl = (record.image as { url?: unknown }).url;
-    if (typeof imageUrl === "string" && imageUrl !== "") {
-      return imageUrl;
+    const image = record.image as { url?: unknown; path?: unknown };
+    if (typeof image.url === "string" && image.url !== "") {
+      return image.url;
+    }
+    if (typeof image.path === "string" && image.path.trim() !== "") {
+      return gradioPathToUrl(image.path.trim(), baseUrl);
     }
   }
   return null;
 }
 
 /** Kết quả Gradio trả về dạng dữ liệu lạ, hoặc thiếu url thì coi như tạo ảnh thất bại. */
-function extractResultUrl(data: unknown): string {
+function extractResultUrl(data: unknown, baseUrl: string): string {
   if (Array.isArray(data) === false || data.length === 0) {
     throw new Error(FAILED_MESSAGE);
   }
@@ -92,7 +107,7 @@ function extractResultUrl(data: unknown): string {
   if (Array.isArray(first)) {
     candidate = first[0];
   }
-  const url = extractUrlFromItem(candidate);
+  const url = extractUrlFromItem(candidate, baseUrl);
   if (url !== null) {
     return url;
   }
@@ -112,12 +127,42 @@ async function fetchBlob(url: string, failureMessage: string): Promise<Blob> {
   return response.blob();
 }
 
+/** Lõi tạo ảnh thử đồ: gửi 2 File (ảnh người trước, ảnh trang phục sau) kèm prompt
+ *  tới server vton Gradio rồi upload ảnh kết quả lên S3. Dùng chung cho tool chat
+ *  và route POST /api/try-on. */
+export async function createTryOnImage(
+  personFile: File,
+  garmentFile: File,
+  prompt: string,
+): Promise<TryOnToolOutput> {
+  const { Client } = await import("@gradio/client");
+  let resultUrl: string;
+  try {
+    const app = await Client.connect(resolveVtonApiUrl());
+    const result = await app.predict("/process_images", {
+      image_paths: [personFile, garmentFile],
+      prompt,
+    });
+    resultUrl = extractResultUrl(result.data, resolveVtonApiUrl());
+  } catch {
+    throw new Error(FAILED_MESSAGE);
+  }
+
+  const resultBlob = await fetchBlob(
+    resultUrl,
+    "Không tải được ảnh kết quả thử đồ, vui lòng thử lại sau.",
+  );
+  const buffer = Buffer.from(await resultBlob.arrayBuffer());
+  const uploaded = await uploadImage(buffer, resultBlob.type || "image/png");
+  return { image: { key: uploaded.key, url: uploaded.url } };
+}
+
 /** Tool tạo ảnh thử đồ ảo qua server vton-ai local (Gradio API): chỉ xử lý và lưu ảnh lên S3,
  *  khách không thấy gì — muốn hiện kết quả thì model gọi tiếp showImage. */
 export function createTryOnTool() {
   return tool({
     description:
-      "Tạo ảnh thử đồ ảo qua vton-ai: khớp ảnh khách đính kèm với ảnh trang phục theo chế độ top/bottom/full. Tool chỉ tạo và lưu ảnh, khách không thấy gì; sau khi tạo xong cần gọi showImage để hiện ảnh kết quả cho khách.",
+      "Tạo ảnh thử đồ ảo qua vton-ai: ghép ảnh khách đính kèm (gửi trước) với ảnh trang phục của sản phẩm (gửi sau) theo chỉ dẫn prompt. Viết prompt bằng TIẾNG ANH, mô tả rõ phần trang phục cần thay và phần cần giữ nguyên. Tool chỉ tạo và lưu ảnh, khách không thấy gì; sau khi tạo xong cần gọi showImage để hiện ảnh kết quả cho khách.",
     inputSchema: tryOnInputSchema,
     execute: async function (input): Promise<TryOnToolOutput> {
       const personBlob = await fetchBlob(
@@ -131,27 +176,7 @@ export function createTryOnTool() {
 
       const personFile = blobToImageFile(personBlob, "person");
       const garmentFile = blobToImageFile(garmentBlob, "garment");
-
-      const { Client } = await import("@gradio/client");
-      let resultUrl: string;
-      try {
-        const app = await Client.connect(resolveVtonApiUrl());
-        const result = await app.predict("/process_images", {
-          images: [personFile, garmentFile],
-          mode: input.mode,
-        });
-        resultUrl = extractResultUrl(result.data);
-      } catch {
-        throw new Error(FAILED_MESSAGE);
-      }
-
-      const resultBlob = await fetchBlob(
-        resultUrl,
-        "Không tải được ảnh kết quả thử đồ, vui lòng thử lại sau.",
-      );
-      const buffer = Buffer.from(await resultBlob.arrayBuffer());
-      const uploaded = await uploadImage(buffer, resultBlob.type || "image/png");
-      return { image: { key: uploaded.key, url: uploaded.url } };
+      return createTryOnImage(personFile, garmentFile, input.prompt);
     },
   });
 }
