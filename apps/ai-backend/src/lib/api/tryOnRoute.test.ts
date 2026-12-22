@@ -204,13 +204,17 @@ describe("POST /api/try-on", function () {
     expect(mockCreateTryOnImage).not.toHaveBeenCalled();
   });
 
-  it("trả 400 khi file person không phải ảnh hoặc vượt quá giới hạn dung lượng", async function () {
+  it("trả 400 kèm message tiếng Việt khi file person không phải ảnh", async function () {
     const notImage = await fetch(routeUrl, {
       method: "POST",
       body: makeForm({ person: new Blob(["pdf"], { type: "application/pdf" }) }),
     });
     expect(notImage.status).toBe(400);
+    expect(await notImage.json()).toEqual({ message: "File person phải là ảnh." });
+    expect(mockCreateTryOnImage).not.toHaveBeenCalled();
+  });
 
+  it("trả 400 kèm message tiếng Việt khi person vượt quá 15MB thay vì message gốc của multer", async function () {
     const tooBig = await fetch(routeUrl, {
       method: "POST",
       body: makeForm({
@@ -218,7 +222,22 @@ describe("POST /api/try-on", function () {
       }),
     });
     expect(tooBig.status).toBe(400);
+    expect(await tooBig.json()).toEqual({
+      message: "Ảnh vượt quá 15MB, vui lòng chọn ảnh nhỏ hơn.",
+    });
+    expect(mockCreateTryOnImage).not.toHaveBeenCalled();
+  });
 
+  it("trả 400 kèm message tiếng Việt khi có file ở field lạ thay vì message gốc của multer", async function () {
+    const extraFieldForm = makeForm();
+    extraFieldForm.append("extra", personBlob(), "extra.png");
+
+    const response = await fetch(routeUrl, { method: "POST", body: extraFieldForm });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      message: "Trường upload không hợp lệ, chỉ chấp nhận ảnh ở field 'person'.",
+    });
     expect(mockCreateTryOnImage).not.toHaveBeenCalled();
   });
 
@@ -240,6 +259,43 @@ describe("POST /api/try-on", function () {
     stubOutboundFetch(function (url) {
       if (url === "https://assets.test/garment.jpg") {
         return new Response("not found", { status: 404 });
+      }
+      return undefined;
+    });
+
+    const response = await fetch(routeUrl, { method: "POST", body: makeForm() });
+
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({
+      message: "Không tải được ảnh sản phẩm, vui lòng thử lại sau.",
+    });
+    expect(mockCreateTryOnImage).not.toHaveBeenCalled();
+  });
+
+  it("không chuyển tiếp message lỗi nội bộ (host, kết nối) từ lõi tạo ảnh ra body 502", async function () {
+    stubGarmentOk();
+    mockCreateTryOnImage.mockRejectedValue(
+      new Error("ECONNREFUSED 10.0.0.5:9000 - connect failed"),
+    );
+
+    const response = await fetch(routeUrl, { method: "POST", body: makeForm() });
+
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({
+      message: "Tạo ảnh thử đồ thất bại, vui lòng thử lại sau.",
+    });
+  });
+
+  it("trả 502 khi garment khai báo content-length vượt 15MB và không gọi lõi tạo ảnh", async function () {
+    stubOutboundFetch(function (url) {
+      if (url === "https://assets.test/garment.jpg") {
+        return new Response("tiny", {
+          status: 200,
+          headers: {
+            "content-type": "image/jpeg",
+            "content-length": String(16 * 1024 * 1024),
+          },
+        });
       }
       return undefined;
     });

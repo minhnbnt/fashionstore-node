@@ -1,6 +1,7 @@
 import { tool } from "ai";
 import { z } from "zod";
 
+import { fetchImageBlob } from "../../net/fetchImageBlob";
 import { uploadImage } from "../../storage/s3";
 
 export const DEFAULT_VTON_API_URL = "http://localhost:10200";
@@ -114,19 +115,6 @@ function extractResultUrl(data: unknown, baseUrl: string): string {
   throw new Error(FAILED_MESSAGE);
 }
 
-async function fetchBlob(url: string, failureMessage: string): Promise<Blob> {
-  let response: Response;
-  try {
-    response = await fetch(url);
-  } catch {
-    throw new Error(failureMessage);
-  }
-  if (response.ok === false) {
-    throw new Error(failureMessage);
-  }
-  return response.blob();
-}
-
 /** Lõi tạo ảnh thử đồ: gửi 2 File (ảnh người trước, ảnh trang phục sau) kèm prompt
  *  tới server vton Gradio rồi upload ảnh kết quả lên S3. Dùng chung cho tool chat
  *  và route POST /api/try-on. */
@@ -148,12 +136,18 @@ export async function createTryOnImage(
     throw new Error(FAILED_MESSAGE);
   }
 
-  const resultBlob = await fetchBlob(
+  const resultBlob = await fetchImageBlob(
     resultUrl,
     "Không tải được ảnh kết quả thử đồ, vui lòng thử lại sau.",
   );
-  const buffer = Buffer.from(await resultBlob.arrayBuffer());
-  const uploaded = await uploadImage(buffer, resultBlob.type || "image/png");
+  let uploaded: Awaited<ReturnType<typeof uploadImage>>;
+  try {
+    const buffer = Buffer.from(await resultBlob.arrayBuffer());
+    uploaded = await uploadImage(buffer, resultBlob.type || "image/png");
+  } catch {
+    // Lỗi SDK S3 (endpoint, bucket, credential) không được lộ ra ngoài client.
+    throw new Error(FAILED_MESSAGE);
+  }
   return { image: { key: uploaded.key, url: uploaded.url } };
 }
 
@@ -165,11 +159,11 @@ export function createTryOnTool() {
       "Tạo ảnh thử đồ ảo qua vton-ai: ghép ảnh khách đính kèm (gửi trước) với ảnh trang phục của sản phẩm (gửi sau) theo chỉ dẫn prompt. Viết prompt bằng TIẾNG ANH, chốt rõ chi tiết nhỏ của trang phục (độ dài tay áo dài/ngắn, kiểu cổ, cúc/khóa, họa tiết, màu sắc) và phần cần giữ nguyên (dáng người, tóc, nền). Tool chỉ tạo và lưu ảnh, khách không thấy gì; sau khi tạo xong cần gọi showImage để hiện ảnh kết quả cho khách.",
     inputSchema: tryOnInputSchema,
     execute: async function (input): Promise<TryOnToolOutput> {
-      const personBlob = await fetchBlob(
+      const personBlob = await fetchImageBlob(
         input.personImageUrl,
         "Không tải được ảnh khách đính kèm, vui lòng thử lại sau.",
       );
-      const garmentBlob = await fetchBlob(
+      const garmentBlob = await fetchImageBlob(
         input.garmentImageUrl,
         "Không tải được ảnh sản phẩm, vui lòng thử lại sau.",
       );
