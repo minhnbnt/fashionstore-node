@@ -1,3 +1,5 @@
+import { logError } from "../logger";
+
 /** Giới hạn dung lượng ảnh tải từ URL ngoài — khớp giới hạn ảnh person của route (15MB). */
 export const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 
@@ -7,6 +9,7 @@ const TIMEOUT_MS = 30_000;
  *  đọc theo stream có đếm để bắt trường hợp server khai báo sai hoặc không khai báo. */
 async function readCappedBody(
   response: globalThis.Response,
+  url: string,
   failureMessage: string,
 ): Promise<Blob> {
   const contentType = response.headers.get("content-type") ?? "";
@@ -22,6 +25,7 @@ async function readCappedBody(
     }
     total += chunk.byteLength;
     if (total > MAX_IMAGE_BYTES) {
+      logError("image-fetch", `failed to download ${url}: body exceeds ${MAX_IMAGE_BYTES} bytes`);
       throw new Error(failureMessage);
     }
     chunks.push(new Uint8Array(chunk));
@@ -36,15 +40,21 @@ export async function fetchImageBlob(url: string, failureMessage: string): Promi
   let response: globalThis.Response;
   try {
     response = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
-  } catch {
+  } catch (error) {
+    logError("image-fetch", `failed to download ${url}`, error);
     throw new Error(failureMessage);
   }
   if (response.ok === false) {
+    logError("image-fetch", `failed to download ${url}: status ${response.status}`);
     throw new Error(failureMessage);
   }
   const contentLength = Number(response.headers.get("content-length") ?? Number.NaN);
   if (Number.isFinite(contentLength) && contentLength > MAX_IMAGE_BYTES) {
+    logError(
+      "image-fetch",
+      `failed to download ${url}: content-length ${contentLength} exceeds ${MAX_IMAGE_BYTES} bytes`,
+    );
     throw new Error(failureMessage);
   }
-  return readCappedBody(response, failureMessage);
+  return readCappedBody(response, url, failureMessage);
 }
