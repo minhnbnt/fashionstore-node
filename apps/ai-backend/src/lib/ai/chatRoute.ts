@@ -10,6 +10,7 @@ import type { Express } from "express";
 
 import { buildSystemPrompt, createAgentTools, MAX_AGENT_STEPS } from "./agent";
 import { agentRequestContextSchema } from "./context";
+import { logError } from "../logger";
 
 import type { AgentUIMessage } from "./agent";
 
@@ -63,6 +64,9 @@ export function registerChatRoute(app: Express): void {
       tools: createAgentTools({ authorization, context: parsedContext.data }),
       stopWhen: stepCountIs(MAX_AGENT_STEPS),
       abortSignal: controller.signal,
+      onError: function ({ error }) {
+        logError("llm", "stream failed", error);
+      },
     });
 
     await pipeUIMessageStreamToResponse({
