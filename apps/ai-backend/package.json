@@ -9,6 +9,7 @@
     "codegen": "orval",
     "test": "vp test run",
     "start": "node dist/server.mjs",
+    "healthcheck": "node scripts/healthcheck.mjs",
     "lint": "vp lint",
     "lint:fix": "vp lint --fix",
     "format": "vp fmt",
