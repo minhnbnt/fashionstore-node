@@ -75,6 +75,7 @@ function stubFetch() {
 
 afterEach(function () {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   mockConnect.mockReset();
   mockPredict.mockReset();
@@ -430,5 +431,41 @@ describe("createTryOnTool", function () {
       "Không tải được ảnh kết quả thử đồ",
     );
     expect(mockUpload).not.toHaveBeenCalled();
+  });
+
+  it("Client.connect/predict lỗi thì log scope vton kèm url server rồi ném FAILED_MESSAGE", async function () {
+    stubFetch();
+    mockConnect.mockRejectedValue(new Error("connect refused"));
+    const spy = vi.spyOn(console, "error").mockImplementation(function () {});
+    const tool = createTryOnTool();
+
+    await expect(tool.execute(validInput(), executeOptions())).rejects.toThrow(
+      "Tạo ảnh thử đồ thất bại, vui lòng thử lại sau.",
+    );
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    const line = String(spy.mock.calls[0]?.[0]);
+    expect(line).toContain("[vton]");
+    expect(line).toContain("http://localhost:10200");
+    expect(line).toContain("connect refused");
+  });
+
+  it("upload S3 lỗi thì log scope s3 kèm nguyên nhân rồi ném FAILED_MESSAGE", async function () {
+    stubFetch();
+    vtonApp({
+      data: [[{ image: { url: "http://localhost:10200/file=out.png" }, caption: null }]],
+    });
+    mockUpload.mockRejectedValue(new Error("S3 bucket exploded"));
+    const spy = vi.spyOn(console, "error").mockImplementation(function () {});
+    const tool = createTryOnTool();
+
+    await expect(tool.execute(validInput(), executeOptions())).rejects.toThrow(
+      "Tạo ảnh thử đồ thất bại, vui lòng thử lại sau.",
+    );
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    const line = String(spy.mock.calls[0]?.[0]);
+    expect(line).toContain("[s3]");
+    expect(line).toContain("S3 bucket exploded");
   });
 });
