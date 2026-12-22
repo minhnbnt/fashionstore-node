@@ -2,6 +2,8 @@ import { tool } from "ai";
 import sharp from "sharp";
 import { z } from "zod";
 
+import { logError } from "../../logger";
+
 /** Ảnh đưa vào model bị co về tối đa 1024px cạnh dài rồi encode JPEG,
  *  tránh base64 của ảnh điện thoại 5MB phình hàng triệu token. */
 const MAX_DIMENSION = 1024;
@@ -35,10 +37,12 @@ export function createReadImageTool() {
       let response: Response;
       try {
         response = await fetch(url);
-      } catch {
+      } catch (error) {
+        logError("image-fetch", `failed to download ${url}`, error);
         throw new Error("Không tải được ảnh để xem, vui lòng thử lại sau.");
       }
       if (response.ok === false) {
+        logError("image-fetch", `failed to download ${url}: status ${response.status}`);
         throw new Error("Không tải được ảnh để xem, vui lòng thử lại sau.");
       }
 

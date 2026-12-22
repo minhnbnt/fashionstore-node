@@ -26,6 +26,7 @@ async function imageResponse(width: number, height: number): Promise<Response> {
 
 afterEach(function () {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("readImageInputSchema", function () {
@@ -60,6 +61,37 @@ describe("createReadImageTool", function () {
     await expect(
       tool.execute({ url: "https://assets.test/missing.png" }, executeOptions()),
     ).rejects.toThrow("Không tải được ảnh");
+  });
+
+  it("fetch lỗi mạng thì log url + nguyên nhân trước khi ném message tiếng Việt", async function () {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("network down")));
+    const spy = vi.spyOn(console, "error").mockImplementation(function () {});
+    const tool = createReadImageTool();
+
+    await expect(
+      tool.execute({ url: "https://assets.test/broken.png" }, executeOptions()),
+    ).rejects.toThrow("Không tải được ảnh để xem, vui lòng thử lại sau.");
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    const line = String(spy.mock.calls[0]?.[0]);
+    expect(line).toContain("[image-fetch]");
+    expect(line).toContain("https://assets.test/broken.png");
+    expect(line).toContain("network down");
+  });
+
+  it("status không 2xx thì log url + status", async function () {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("nope", { status: 404 })));
+    const spy = vi.spyOn(console, "error").mockImplementation(function () {});
+    const tool = createReadImageTool();
+
+    await expect(
+      tool.execute({ url: "https://assets.test/missing.png" }, executeOptions()),
+    ).rejects.toThrow("Không tải được ảnh để xem, vui lòng thử lại sau.");
+
+    const line = String(spy.mock.calls[0]?.[0]);
+    expect(line).toContain("[image-fetch]");
+    expect(line).toContain("https://assets.test/missing.png");
+    expect(line).toContain("404");
   });
 
   it("toModelOutput biến output thành content có file part để model nhìn thấy ảnh", async function () {
