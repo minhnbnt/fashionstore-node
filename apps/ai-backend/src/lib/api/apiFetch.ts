@@ -1,3 +1,5 @@
+import { logError } from "../logger";
+
 export class ApiError extends Error {
   status: number;
   body: unknown;
@@ -18,8 +20,16 @@ export async function customFetch<T>(url: string, options?: RequestInit): Promis
   // Header Authorization do từng tool gắn qua options.headers — mutator không tự lấy token.
   const headers = new Headers(options?.headers);
 
-  const response = await fetch(`${baseUrl}${url}`, { ...options, headers });
+  const method = options?.method ?? "GET";
+  let response: globalThis.Response;
+  try {
+    response = await fetch(`${baseUrl}${url}`, { ...options, headers });
+  } catch (error) {
+    logError("store-api", `${method} ${url} failed before response`, error);
+    throw error;
+  }
   if (response.ok === false) {
+    logError("store-api", `${method} ${url} failed with status ${response.status}`);
     let body: unknown = null;
     let errorDetail = "";
     try {
