@@ -21,7 +21,7 @@ function resolveVtonApiUrl(): string {
   return DEFAULT_VTON_API_URL;
 }
 
-function blobToImageFile(blob: Blob, baseName: string): File {
+export function blobToImageFile(blob: Blob, baseName: string): File {
   const mime = blob.type || "image/png";
   const normalizedMime = mime.split(";")[0].trim().toLowerCase();
   const ext = MIME_TO_EXT[normalizedMime] ?? "png";
@@ -50,7 +50,7 @@ export const tryOnInputSchema = z.object({
     .min(1)
     .max(500)
     .describe(
-      "Chỉ dẫn chỉnh sửa bằng TIẾNG ANH cho model thử đồ, ví dụ: 'change the white t-shirt into a long-sleeve black blazer, keep the trousers, pose and background unchanged'",
+      "Chỉ dẫn chỉnh sửa bằng TIẾNG ANH cho model thử đồ, chốt rõ chi tiết nhỏ của trang phục (độ dài tay áo dài/ngắn, kiểu cổ, cúc/khóa, họa tiết, màu sắc) và phần cần giữ nguyên, ví dụ: 'change the white t-shirt into a long-sleeve black blazer, keep the trousers, pose and background unchanged'",
     ),
 });
 
@@ -162,7 +162,7 @@ export async function createTryOnImage(
 export function createTryOnTool() {
   return tool({
     description:
-      "Tạo ảnh thử đồ ảo qua vton-ai: ghép ảnh khách đính kèm (gửi trước) với ảnh trang phục của sản phẩm (gửi sau) theo chỉ dẫn prompt. Viết prompt bằng TIẾNG ANH, mô tả rõ phần trang phục cần thay và phần cần giữ nguyên. Tool chỉ tạo và lưu ảnh, khách không thấy gì; sau khi tạo xong cần gọi showImage để hiện ảnh kết quả cho khách.",
+      "Tạo ảnh thử đồ ảo qua vton-ai: ghép ảnh khách đính kèm (gửi trước) với ảnh trang phục của sản phẩm (gửi sau) theo chỉ dẫn prompt. Viết prompt bằng TIẾNG ANH, chốt rõ chi tiết nhỏ của trang phục (độ dài tay áo dài/ngắn, kiểu cổ, cúc/khóa, họa tiết, màu sắc) và phần cần giữ nguyên (dáng người, tóc, nền). Tool chỉ tạo và lưu ảnh, khách không thấy gì; sau khi tạo xong cần gọi showImage để hiện ảnh kết quả cho khách.",
     inputSchema: tryOnInputSchema,
     execute: async function (input): Promise<TryOnToolOutput> {
       const personBlob = await fetchBlob(
