@@ -76,9 +76,13 @@ ENV NODE_ENV=production \
 
 # COPY --chown thay RUN chown -R: tránh layer chép lại node_modules (~13MB).
 COPY --from=build --chown=65532:0 /app/apps/ai-backend/dist ./dist
+COPY --from=build --chown=65532:0 /app/apps/ai-backend/scripts/healthcheck.mjs ./scripts/healthcheck.mjs
 COPY --from=build --chown=65532:0 /native/node_modules ./node_modules
 
 USER 65532
 EXPOSE 3000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD ["node", "scripts/healthcheck.mjs"]
 
 CMD ["node", "dist/server.mjs"]

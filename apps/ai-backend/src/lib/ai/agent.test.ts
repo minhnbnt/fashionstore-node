@@ -29,10 +29,10 @@ describe("buildSystemPrompt", function () {
     expect(prompt).toContain("garmentImageUrl");
     expect(prompt).toContain("showImage");
     expect(prompt).toContain("khách không thấy");
-    expect(prompt).toContain("mode");
-    expect(prompt).toContain("top");
-    expect(prompt).toContain("bottom");
-    expect(prompt).toContain("full");
+    expect(prompt).toContain("prompt");
+    expect(prompt).toContain("TIẾNG ANH");
+    expect(prompt).not.toContain("mode");
+    expect(prompt).not.toContain("top");
     expect(prompt).not.toContain("garmentPhotoType");
     expect(prompt).not.toContain("category/garmentPhotoType");
   });

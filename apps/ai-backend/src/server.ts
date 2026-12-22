@@ -5,6 +5,7 @@ import { UnauthorizedError } from "express-oauth2-jwt-bearer";
 
 import { registerChatRoute } from "./lib/ai/chatRoute";
 import { registerAuth } from "./lib/auth/registerAuth";
+import { registerTryOnRoute } from "./lib/api/tryOnRoute";
 
 import { loadEnvFile } from "node:process";
 
@@ -24,6 +25,8 @@ app.get("/health", (_req, res) => {
 registerAuth(app);
 
 registerChatRoute(app);
+
+registerTryOnRoute(app);
 
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   if (err instanceof UnauthorizedError) {
