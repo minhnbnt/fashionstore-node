@@ -11,7 +11,7 @@ function makeApp(boom: () => never) {
   app.get("/boom", function () {
     boom();
   });
-  app.get("/unauth", function (_req, res, next) {
+  app.get("/unauth", function (_req, _res, next) {
     next(new UnauthorizedError("bad token"));
   });
   registerErrorMiddleware(app);

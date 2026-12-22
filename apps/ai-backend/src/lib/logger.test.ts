@@ -20,17 +20,13 @@ describe("logError", function () {
   it("in message kèm error.message khi error là Error", function () {
     const spy = spyConsole();
     logError("vton", "predict failed", new Error("connect refused"));
-    expect(spy).toHaveBeenCalledWith(
-      "ai-backend [vton] predict failed: connect refused",
-    );
+    expect(spy).toHaveBeenCalledWith("ai-backend [vton] predict failed: connect refused");
   });
 
   it("in cả chuỗi cause lồng nhau của Error", function () {
     const spy = spyConsole();
     logError("s3", "upload failed", new Error("outer", { cause: new Error("inner") }));
-    expect(spy).toHaveBeenCalledWith(
-      "ai-backend [s3] upload failed: outer; caused by inner",
-    );
+    expect(spy).toHaveBeenCalledWith("ai-backend [s3] upload failed: outer; caused by inner");
   });
 
   it("chuỗi hoá được giá trị ném không phải Error", function () {
