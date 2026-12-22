@@ -22,6 +22,20 @@ function resolveVtonApiUrl(): string {
   return DEFAULT_VTON_API_URL;
 }
 
+/** Option xác thực server-to-server với model server: có VTON_API_KEY thì client
+ *  gửi Authorization: Bearer ở mọi request; thiếu thì kết nối không token để dev
+ *  chưa bật auth phía model server vẫn chạy được. */
+function resolveVtonAuthOptions(): { token?: `hf_${string}` } {
+  const key = process.env.VTON_API_KEY?.trim();
+  const options: { token?: `hf_${string}` } = {};
+  if (key) {
+    // @gradio/client ràng buộc token dạng `hf_...` chỉ ở cấp type; runtime gửi
+    // nguyên văn giá trị còn server model so sánh exact — key tự đặt nên cast.
+    options.token = key as `hf_${string}`;
+  }
+  return options;
+}
+
 export function blobToImageFile(blob: Blob, baseName: string): File {
   const mime = blob.type || "image/png";
   const normalizedMime = mime.split(";")[0].trim().toLowerCase();
@@ -126,7 +140,7 @@ export async function createTryOnImage(
   const { Client } = await import("@gradio/client");
   let resultUrl: string;
   try {
-    const app = await Client.connect(resolveVtonApiUrl());
+    const app = await Client.connect(resolveVtonApiUrl(), resolveVtonAuthOptions());
     const result = await app.predict("/process_images", {
       image_paths: [personFile, garmentFile],
       prompt,

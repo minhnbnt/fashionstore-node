@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import sharp from "sharp";
 
 const { mockConnect, mockPredict, mockUpload } = vi.hoisted(function () {
@@ -127,6 +127,10 @@ describe("tryOnInputSchema", function () {
 });
 
 describe("createTryOnTool", function () {
+  beforeEach(function () {
+    vi.stubEnv("VTON_API_KEY", "test-key-123");
+  });
+
   it("fetch ảnh khách + garment dạng File, gọi /process_images với image_paths + prompt rồi upload kết quả lên S3", async function () {
     const mockFetch = stubFetch();
     vtonApp({
@@ -141,7 +145,7 @@ describe("createTryOnTool", function () {
     const result = await tool.execute(validInput(), executeOptions());
 
     expect(DEFAULT_VTON_API_URL).toBe("http://localhost:10200");
-    expect(mockConnect).toHaveBeenCalledWith("http://localhost:10200");
+    expect(mockConnect).toHaveBeenCalledWith("http://localhost:10200", { token: "test-key-123" });
     const calls = mockFetch.mock.calls.map(function (call) {
       return call[0];
     });
@@ -187,11 +191,33 @@ describe("createTryOnTool", function () {
 
     vi.stubEnv("VTON_API_URL", "http://vton.internal:9000");
     await tool.execute(validInput(), executeOptions());
-    expect(mockConnect).toHaveBeenLastCalledWith("http://vton.internal:9000");
+    expect(mockConnect).toHaveBeenLastCalledWith("http://vton.internal:9000", {
+      token: "test-key-123",
+    });
 
     vi.stubEnv("VTON_API_URL", "   ");
     await tool.execute(validInput(), executeOptions());
-    expect(mockConnect).toHaveBeenLastCalledWith("http://localhost:10200");
+    expect(mockConnect).toHaveBeenLastCalledWith("http://localhost:10200", {
+      token: "test-key-123",
+    });
+  });
+
+  it("thiếu VTON_API_KEY thì vẫn kết nối nhưng không gửi token", async function () {
+    vi.unstubAllEnvs();
+    delete process.env.VTON_API_KEY;
+    stubFetch();
+    vtonApp({
+      data: [[{ image: { url: "http://localhost:10200/file=out.png" }, caption: null }]],
+    });
+    mockUpload.mockResolvedValue({
+      key: "tryon/abc.png",
+      url: "https://assets.test/tryon/abc.png",
+    });
+    const tool = createTryOnTool();
+
+    await tool.execute(validInput(), executeOptions());
+
+    expect(mockConnect).toHaveBeenCalledWith("http://localhost:10200", {});
   });
 
   it("hỗ trợ các định dạng Gallery và phẳng thay thế từ Gradio", async function () {
