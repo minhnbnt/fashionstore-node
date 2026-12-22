@@ -5,6 +5,14 @@ export const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 
 const TIMEOUT_MS = 30_000;
 
+/** Dấu hiệu nội bộ: body vượt giới hạn — đã log riêng ở điểm ném, catch ngoài không log đúp. */
+class BodyTooLargeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "BodyTooLargeError";
+  }
+}
+
 /** Đọc body có giới hạn: chặn sớm theo content-length nếu server khai báo, và vẫn
  *  đọc theo stream có đếm để bắt trường hợp server khai báo sai hoặc không khai báo. */
 async function readCappedBody(
@@ -19,16 +27,24 @@ async function readCappedBody(
   }
   const chunks = [];
   let total = 0;
-  for await (const chunk of body as unknown as AsyncIterable<unknown>) {
-    if (chunk instanceof Uint8Array === false) {
-      continue;
+  try {
+    for await (const chunk of body as unknown as AsyncIterable<unknown>) {
+      if (chunk instanceof Uint8Array === false) {
+        continue;
+      }
+      total += chunk.byteLength;
+      if (total > MAX_IMAGE_BYTES) {
+        logError("image-fetch", `failed to download ${url}: body exceeds ${MAX_IMAGE_BYTES} bytes`);
+        throw new BodyTooLargeError(failureMessage);
+      }
+      chunks.push(new Uint8Array(chunk));
     }
-    total += chunk.byteLength;
-    if (total > MAX_IMAGE_BYTES) {
-      logError("image-fetch", `failed to download ${url}: body exceeds ${MAX_IMAGE_BYTES} bytes`);
-      throw new Error(failureMessage);
+  } catch (error) {
+    if (error instanceof BodyTooLargeError) {
+      throw error;
     }
-    chunks.push(new Uint8Array(chunk));
+    logError("image-fetch", `failed to download ${url}: body read failed`, error);
+    throw error;
   }
   return new Blob(chunks, { type: contentType });
 }

@@ -193,4 +193,25 @@ describe("fetchImageBlob", function () {
     expect(line).toContain("https://assets.test/a.png");
     expect(line).toContain("exceeds");
   });
+
+  it("body stream lỗi giữa chừng thì log body read failed và ném nguyên văn lỗi stream", async function () {
+    const broken = new ReadableStream({
+      start: function (controller) {
+        controller.enqueue(new Uint8Array([1, 2, 3]));
+        controller.error(new Error("connection reset"));
+      },
+    });
+    stubFetchWith(new Response(broken, { status: 200, headers: { "content-type": "image/png" } }));
+    const spy = vi.spyOn(console, "error").mockImplementation(function () {});
+
+    await expect(fetchImageBlob("https://assets.test/a.png", FAILED_MESSAGE)).rejects.toThrow(
+      "connection reset",
+    );
+
+    const line = String(spy.mock.calls[0]?.[0]);
+    expect(line).toContain("[image-fetch]");
+    expect(line).toContain("body read failed");
+    expect(line).toContain("https://assets.test/a.png");
+    expect(line).toContain("connection reset");
+  });
 });

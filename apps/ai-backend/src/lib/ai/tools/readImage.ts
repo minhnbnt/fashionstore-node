@@ -26,6 +26,17 @@ export interface ReadImageToolOutput {
   data: string;
 }
 
+/** arrayBuffer ném lỗi thật sự khi stream body đứt giữa chừng (mạng reset, timeout) —
+ *  log nguyên nhân rồi ném nguyên văn để model nhận đúng lỗi, không đổi message. */
+async function readBodyArrayBuffer(response: Response, url: string): Promise<ArrayBuffer> {
+  try {
+    return await response.arrayBuffer();
+  } catch (error) {
+    logError("image-fetch", `failed to download ${url}: body read failed`, error);
+    throw error;
+  }
+}
+
 /** Tool đọc ảnh: fetch link, thu nhỏ rồi trả base64; toModelOutput biến thành
  *  file part để model NHÌN THẤY ảnh (base64 dạng text thì model không đọc được). */
 export function createReadImageTool() {
@@ -46,7 +57,7 @@ export function createReadImageTool() {
         throw new Error("Không tải được ảnh để xem, vui lòng thử lại sau.");
       }
 
-      const source = Buffer.from(await response.arrayBuffer());
+      const source = Buffer.from(await readBodyArrayBuffer(response, url));
       const resized = await sharp(source)
         .resize({
           width: MAX_DIMENSION,

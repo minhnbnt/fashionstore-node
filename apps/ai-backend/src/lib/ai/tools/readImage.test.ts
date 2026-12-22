@@ -94,6 +94,35 @@ describe("createReadImageTool", function () {
     expect(line).toContain("404");
   });
 
+  it("body lỗi giữa chừng thì log nguyên nhân và ném nguyên văn lỗi cho model", async function () {
+    const broken = new ReadableStream({
+      start: function (controller) {
+        controller.enqueue(new Uint8Array([1, 2, 3]));
+        controller.error(new Error("connection reset"));
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response(broken, { status: 200, headers: { "content-type": "image/png" } }),
+        ),
+    );
+    const spy = vi.spyOn(console, "error").mockImplementation(function () {});
+    const tool = createReadImageTool();
+
+    await expect(
+      tool.execute({ url: "https://assets.test/broken.png" }, executeOptions()),
+    ).rejects.toThrow("connection reset");
+
+    const line = String(spy.mock.calls[0]?.[0]);
+    expect(line).toContain("[image-fetch]");
+    expect(line).toContain("body read failed");
+    expect(line).toContain("https://assets.test/broken.png");
+    expect(line).toContain("connection reset");
+  });
+
   it("toModelOutput biến output thành content có file part để model nhìn thấy ảnh", async function () {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(await imageResponse(400, 200)));
     const tool = createReadImageTool();
