@@ -21,6 +21,7 @@ function stubFetch(json: unknown, status: number, contentType = "application/jso
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   delete process.env.STORE_API_URL;
 });
 
@@ -117,5 +118,51 @@ describe("customFetch", () => {
 
     expect(res.status).toBe(200);
     expect(res.data).toBe("Ngày,Doanh thu\n2026-10-01,1000000");
+  });
+
+  it("status lỗi thì log path + method + status rồi vẫn ném ApiError như cũ", async function () {
+    process.env.STORE_API_URL = BASE_URL;
+    stubFetch({ title: "Not found" }, 404);
+    const spy = vi.spyOn(console, "error").mockImplementation(function () {});
+
+    await customFetch<Envelope>("/api/products/x").then(
+      () => null,
+      (e: unknown) => e,
+    );
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    const line = String(spy.mock.calls[0]?.[0]);
+    expect(line).toContain("[store-api]");
+    expect(line).toContain("GET /api/products/x");
+    expect(line).toContain("404");
+  });
+
+  it("fetch lỗi mạng thì log nguyên nhân rồi rethrow nguyên văn error", async function () {
+    process.env.STORE_API_URL = BASE_URL;
+    const networkError = new TypeError("fetch failed");
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(networkError));
+    const spy = vi.spyOn(console, "error").mockImplementation(function () {});
+
+    const caught = await customFetch<Envelope>("/api/products").then(
+      () => null,
+      (e: unknown) => e,
+    );
+
+    expect(caught).toBe(networkError);
+    expect(spy).toHaveBeenCalledTimes(1);
+    const line = String(spy.mock.calls[0]?.[0]);
+    expect(line).toContain("[store-api]");
+    expect(line).toContain("GET /api/products");
+    expect(line).toContain("fetch failed");
+  });
+
+  it("response 2xx thì không log gì", async function () {
+    process.env.STORE_API_URL = BASE_URL;
+    stubFetch([{ id: "p1" }], 200);
+    const spy = vi.spyOn(console, "error").mockImplementation(function () {});
+
+    await customFetch<Envelope>("/api/search/products?q=ao");
+
+    expect(spy).not.toHaveBeenCalled();
   });
 });

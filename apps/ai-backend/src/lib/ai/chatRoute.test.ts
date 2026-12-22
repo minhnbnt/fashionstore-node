@@ -99,6 +99,7 @@ beforeEach(function () {
 
 afterEach(function () {
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
 
 describe("POST /api/chat", function () {
@@ -371,5 +372,35 @@ describe("POST /api/chat", function () {
     } finally {
       await close();
     }
+  });
+
+  it("model lỗi giữa stream thì log scope llm thay vì im lặng", async function () {
+    holder.model = new MockLanguageModelV4({
+      doStream: async function () {
+        return {
+          stream: simulateReadableStream({
+            chunks: [{ type: "error", error: new Error("provider down") } as never],
+          }),
+        };
+      },
+    });
+    const spy = vi.spyOn(console, "error").mockImplementation(function () {});
+
+    const { url, close } = await listen(makeApp());
+    try {
+      const response = await fetch(`${url}/api/chat`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ messages: messagesFixture(), context: contextFixture() }),
+      });
+      await response.text();
+    } finally {
+      await close();
+    }
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    const line = String(spy.mock.calls[0]?.[0]);
+    expect(line).toContain("[llm]");
+    expect(line).toContain("stream failed");
   });
 });

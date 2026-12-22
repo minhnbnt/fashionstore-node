@@ -6,6 +6,7 @@ const FAILED_MESSAGE = "Không tải được ảnh sản phẩm, vui lòng th�
 
 afterEach(function () {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 function stubFetchWith(response: Response | Error): ReturnType<typeof vi.fn> {
@@ -122,5 +123,95 @@ describe("fetchImageBlob", function () {
     const blob = await fetchImageBlob("https://assets.test/a.png", FAILED_MESSAGE);
 
     expect(blob.size).toBe(MAX_IMAGE_BYTES);
+  });
+
+  it("fetch lỗi mạng thì log url + nguyên nhân rồi vẫn ném failureMessage", async function () {
+    stubFetchWith(new Error("network down"));
+    const spy = vi.spyOn(console, "error").mockImplementation(function () {});
+
+    await expect(fetchImageBlob("https://assets.test/a.png", FAILED_MESSAGE)).rejects.toThrow(
+      FAILED_MESSAGE,
+    );
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    const line = String(spy.mock.calls[0]?.[0]);
+    expect(line).toContain("[image-fetch]");
+    expect(line).toContain("https://assets.test/a.png");
+    expect(line).toContain("network down");
+  });
+
+  it("status không 2xx thì log url + status", async function () {
+    stubFetchWith(new Response("nope", { status: 404 }));
+    const spy = vi.spyOn(console, "error").mockImplementation(function () {});
+
+    await expect(fetchImageBlob("https://assets.test/a.png", FAILED_MESSAGE)).rejects.toThrow(
+      FAILED_MESSAGE,
+    );
+
+    const line = String(spy.mock.calls[0]?.[0]);
+    expect(line).toContain("[image-fetch]");
+    expect(line).toContain("https://assets.test/a.png");
+    expect(line).toContain("404");
+  });
+
+  it("content-length vượt giới hạn thì log url + dung lượng", async function () {
+    stubFetchWith(
+      new Response("tiny", {
+        status: 200,
+        headers: { "content-length": String(MAX_IMAGE_BYTES + 1) },
+      }),
+    );
+    const spy = vi.spyOn(console, "error").mockImplementation(function () {});
+
+    await expect(fetchImageBlob("https://assets.test/a.jpg", FAILED_MESSAGE)).rejects.toThrow(
+      FAILED_MESSAGE,
+    );
+
+    const line = String(spy.mock.calls[0]?.[0]);
+    expect(line).toContain("[image-fetch]");
+    expect(line).toContain("content-length");
+  });
+
+  it("body stream vượt giới hạn thì log url + lý do vượt dung lượng", async function () {
+    const oversized = new ReadableStream({
+      start: function (controller) {
+        controller.enqueue(new Uint8Array(MAX_IMAGE_BYTES + 1));
+        controller.close();
+      },
+    });
+    stubFetchWith(
+      new Response(oversized, { status: 200, headers: { "content-type": "image/png" } }),
+    );
+    const spy = vi.spyOn(console, "error").mockImplementation(function () {});
+
+    await expect(fetchImageBlob("https://assets.test/a.png", FAILED_MESSAGE)).rejects.toThrow(
+      FAILED_MESSAGE,
+    );
+
+    const line = String(spy.mock.calls[0]?.[0]);
+    expect(line).toContain("[image-fetch]");
+    expect(line).toContain("https://assets.test/a.png");
+    expect(line).toContain("exceeds");
+  });
+
+  it("body stream lỗi giữa chừng thì log body read failed và ném nguyên văn lỗi stream", async function () {
+    const broken = new ReadableStream({
+      start: function (controller) {
+        controller.enqueue(new Uint8Array([1, 2, 3]));
+        controller.error(new Error("connection reset"));
+      },
+    });
+    stubFetchWith(new Response(broken, { status: 200, headers: { "content-type": "image/png" } }));
+    const spy = vi.spyOn(console, "error").mockImplementation(function () {});
+
+    await expect(fetchImageBlob("https://assets.test/a.png", FAILED_MESSAGE)).rejects.toThrow(
+      "connection reset",
+    );
+
+    const line = String(spy.mock.calls[0]?.[0]);
+    expect(line).toContain("[image-fetch]");
+    expect(line).toContain("body read failed");
+    expect(line).toContain("https://assets.test/a.png");
+    expect(line).toContain("connection reset");
   });
 });

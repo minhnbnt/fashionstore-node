@@ -1,6 +1,7 @@
 import { tool } from "ai";
 import { z } from "zod";
 
+import { logError } from "../../logger";
 import { fetchImageBlob } from "../../net/fetchImageBlob";
 import { uploadImage } from "../../storage/s3";
 
@@ -146,7 +147,8 @@ export async function createTryOnImage(
       prompt,
     });
     resultUrl = extractResultUrl(result.data, resolveVtonApiUrl());
-  } catch {
+  } catch (error) {
+    logError("vton", `predict on ${resolveVtonApiUrl()} failed`, error);
     throw new Error(FAILED_MESSAGE);
   }
 
@@ -158,8 +160,9 @@ export async function createTryOnImage(
   try {
     const buffer = Buffer.from(await resultBlob.arrayBuffer());
     uploaded = await uploadImage(buffer, resultBlob.type || "image/png");
-  } catch {
+  } catch (error) {
     // Lỗi SDK S3 (endpoint, bucket, credential) không được lộ ra ngoài client.
+    logError("s3", "upload tryon image failed", error);
     throw new Error(FAILED_MESSAGE);
   }
   return { image: { key: uploaded.key, url: uploaded.url } };
