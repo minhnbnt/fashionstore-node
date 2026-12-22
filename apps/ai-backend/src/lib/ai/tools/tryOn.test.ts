@@ -220,6 +220,26 @@ describe("createTryOnTool", function () {
     expect(mockConnect).toHaveBeenCalledWith("http://localhost:10200", {});
   });
 
+  it("VTON_API_KEY rỗng hoặc chỉ khoảng trắng thì coi như thiếu và không gửi token", async function () {
+    stubFetch();
+    vtonApp({
+      data: [[{ image: { url: "http://localhost:10200/file=out.png" }, caption: null }]],
+    });
+    mockUpload.mockResolvedValue({
+      key: "tryon/abc.png",
+      url: "https://assets.test/tryon/abc.png",
+    });
+    const tool = createTryOnTool();
+
+    vi.stubEnv("VTON_API_KEY", "   ");
+    await tool.execute(validInput(), executeOptions());
+    expect(mockConnect).toHaveBeenLastCalledWith("http://localhost:10200", {});
+
+    vi.stubEnv("VTON_API_KEY", "");
+    await tool.execute(validInput(), executeOptions());
+    expect(mockConnect).toHaveBeenLastCalledWith("http://localhost:10200", {});
+  });
+
   it("hỗ trợ các định dạng Gallery và phẳng thay thế từ Gradio", async function () {
     stubFetch();
     mockUpload.mockResolvedValue({
