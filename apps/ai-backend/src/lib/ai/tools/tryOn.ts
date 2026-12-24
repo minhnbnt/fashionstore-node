@@ -61,12 +61,19 @@ export const tryOnInputSchema = z.object({
   garmentImageUrl: httpImage(
     "Link ảnh garment thử đồ của sản phẩm, lấy từ getProductDetail (garmentUrl) hoặc ảnh trang phục khách cung cấp",
   ),
-  prompt: z
+  outfitDescription: z
     .string()
     .min(1)
-    .max(500)
+    .max(200)
     .describe(
-      "Chỉ dẫn chỉnh sửa bằng TIẾNG ANH cho model thử đồ, chốt rõ chi tiết nhỏ của trang phục (độ dài tay áo dài/ngắn, kiểu cổ, cúc/khóa, họa tiết, màu sắc) và phần cần giữ nguyên, ví dụ: 'change the white t-shirt into a long-sleeve black blazer, keep the trousers, pose and background unchanged'",
+      "Mô tả ngắn trang phục cần mặc bằng TIẾNG ANH (vài từ): màu, độ dài tay, kiểu cổ, cúc/khóa, họa tiết. Ví dụ: 'a long-sleeve black blazer'. ĐỪNG viết chỉ dẫn giữ dáng người/nền/quần áo cũ — server tự xử lý phần đó.",
+    ),
+  extraRequest: z
+    .string()
+    .max(150)
+    .optional()
+    .describe(
+      "Chỉ dùng khi khách muốn giữ một phần đồ đang mặc, viết tiếng Anh. Ví dụ: 'Keep the jeans they are wearing.' Bỏ trống khi khách thay toàn bộ trang phục.",
     ),
 });
 
@@ -130,13 +137,15 @@ function extractResultUrl(data: unknown, baseUrl: string): string {
   throw new Error(FAILED_MESSAGE);
 }
 
-/** Lõi tạo ảnh thử đồ: gửi 2 File (ảnh người trước, ảnh trang phục sau) kèm prompt
- *  tới server vton Gradio rồi upload ảnh kết quả lên S3. Dùng chung cho tool chat
- *  và route POST /api/try-on. */
+/** Lõi tạo ảnh thử đồ: gửi 2 File (ảnh người trước, ảnh trang phục sau) kèm mô tả
+ *  trang phục tới server vton Gradio rồi upload ảnh kết quả lên S3. Server tự ghép
+ *  prompt theo template LoRA được train — extraRequest là câu bổ sung, rỗng =
+ *  server thay toàn bộ trang phục. Dùng chung cho tool chat và route POST /api/try-on. */
 export async function createTryOnImage(
   personFile: File,
   garmentFile: File,
-  prompt: string,
+  outfitDescription: string,
+  extraRequest?: string,
 ): Promise<TryOnToolOutput> {
   const { Client } = await import("@gradio/client");
   let resultUrl: string;
@@ -144,7 +153,8 @@ export async function createTryOnImage(
     const app = await Client.connect(resolveVtonApiUrl(), resolveVtonAuthOptions());
     const result = await app.predict("/process_images", {
       image_paths: [personFile, garmentFile],
-      prompt,
+      outfit_description: outfitDescription,
+      extra_request: extraRequest ?? "",
     });
     resultUrl = extractResultUrl(result.data, resolveVtonApiUrl());
   } catch (error) {
@@ -173,7 +183,7 @@ export async function createTryOnImage(
 export function createTryOnTool() {
   return tool({
     description:
-      "Tạo ảnh thử đồ ảo qua vton-ai: ghép ảnh khách đính kèm (gửi trước) với ảnh trang phục của sản phẩm (gửi sau) theo chỉ dẫn prompt. Viết prompt bằng TIẾNG ANH, chốt rõ chi tiết nhỏ của trang phục (độ dài tay áo dài/ngắn, kiểu cổ, cúc/khóa, họa tiết, màu sắc) và phần cần giữ nguyên (dáng người, tóc, nền). Tool chỉ tạo và lưu ảnh, khách không thấy gì; sau khi tạo xong cần gọi showImage để hiện ảnh kết quả cho khách.",
+      "Tạo ảnh thử đồ ảo qua vton-ai: ghép ảnh khách đính kèm (gửi trước) với ảnh trang phục của sản phẩm (gửi sau). outfitDescription là mô tả ngắn trang phục bằng TIẾNG ANH lấy từ thông tin sản phẩm hoặc ảnh đã xem qua readImage; khi khách muốn giữ một phần đồ đang mặc thì điền thêm extraRequest. Tool chỉ tạo và lưu ảnh, khách không thấy gì; sau khi tạo xong cần gọi showImage để hiện ảnh kết quả cho khách.",
     inputSchema: tryOnInputSchema,
     execute: async function (input): Promise<TryOnToolOutput> {
       const personBlob = await fetchImageBlob(
@@ -187,7 +197,7 @@ export function createTryOnTool() {
 
       const personFile = blobToImageFile(personBlob, "person");
       const garmentFile = blobToImageFile(garmentBlob, "garment");
-      return createTryOnImage(personFile, garmentFile, input.prompt);
+      return createTryOnImage(personFile, garmentFile, input.outfitDescription, input.extraRequest);
     },
   });
 }
