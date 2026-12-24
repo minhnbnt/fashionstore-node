@@ -20,13 +20,13 @@ const SAFE_UPSTREAM_MESSAGES = new Set([
   "Không tải được ảnh kết quả thử đồ, vui lòng thử lại sau.",
 ]);
 
-/** Prompt sinh sẵn cho đường gọi trực tiếp (trang /try-on): ảnh 1 là người,
- *  ảnh 2 là trang phục. Chốt rõ chi tiết nhỏ để model không tự sáng tạo lung tung. */
-export const MODE_PROMPTS: Record<TryOnMode, string> = {
-  top: "Replace the top worn by the person in the first image with the garment shown in the second image. Match the garment's design details exactly: sleeve length (long or short), neckline, collar, buttons, hem length, prints and colour. Keep the person's pose, face, hair, skin tone and the trousers or skirt they are wearing, and keep the background and lighting unchanged.",
-  bottom:
-    "Replace the bottom wear worn by the person in the first image with the garment shown in the second image. Match the garment's design details exactly: length, waistline, pleats, pockets, prints and colour. Keep the person's pose, face, hair, skin tone and the top they are wearing, and keep the background and lighting unchanged.",
-  full: "Replace the entire outfit of the person in the first image with the garment shown in the second image. Match the garment's design details exactly: sleeve length (long or short), neckline, hem length, buttons, prints and colour. Keep the person's pose, face, hair, skin tone and footwear, and keep the background and lighting unchanged.",
+/** Slot mô tả trang phục + câu bổ sung theo template prompt của server vton, cho
+ *  từng mode của trang /try-on. Mode top/bottom giữ phần đồ khách không thử;
+ *  server ghép 2 chuỗi này thành prompt hoàn chỉnh theo template LoRA. */
+export const MODE_OPTIONS: Record<TryOnMode, { outfit: string; extra: string }> = {
+  top: { outfit: "the top", extra: "Keep the trousers or skirt and shoes they are wearing." },
+  bottom: { outfit: "the bottom wear", extra: "Keep the top and shoes they are wearing." },
+  full: { outfit: "the outfit", extra: "Replace everything they wear." },
 };
 
 const MAX_PERSON_IMAGE_BYTES = 15 * 1024 * 1024;
@@ -126,10 +126,12 @@ export function registerTryOnRoute(app: Express): void {
       );
       try {
         const garmentFile = await fetchGarmentFile(parsed.data.garmentUrl);
+        const garmentOptions = MODE_OPTIONS[parsed.data.mode];
         const result = await createTryOnImage(
           personFile,
           garmentFile,
-          MODE_PROMPTS[parsed.data.mode],
+          garmentOptions.outfit,
+          garmentOptions.extra,
         );
         res.status(200).json(result);
       } catch (error) {

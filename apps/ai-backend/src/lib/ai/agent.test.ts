@@ -29,7 +29,8 @@ describe("buildSystemPrompt", function () {
     expect(prompt).toContain("garmentImageUrl");
     expect(prompt).toContain("showImage");
     expect(prompt).toContain("khách không thấy");
-    expect(prompt).toContain("prompt");
+    expect(prompt).toContain("outfitDescription");
+    expect(prompt).toContain("extraRequest");
     expect(prompt).toContain("TIẾNG ANH");
     expect(prompt).not.toContain("mode");
     expect(prompt).not.toContain("top");

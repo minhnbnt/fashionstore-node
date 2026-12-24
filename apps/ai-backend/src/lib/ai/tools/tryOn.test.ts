@@ -29,7 +29,7 @@ function validInput() {
   return {
     personImageUrl: "https://assets.test/person.png",
     garmentImageUrl: "https://assets.test/garment.jpg",
-    prompt: "Change the white t-shirt into a long-sleeve black blazer, keep the trousers",
+    outfitDescription: "a long-sleeve black blazer",
   };
 }
 
@@ -88,42 +88,58 @@ function vtonApp(predictResult: { data: unknown }) {
 }
 
 describe("tryOnInputSchema", function () {
-  it("nhận link http/https kèm prompt và từ chối scheme lạ, prompt rỗng hoặc quá 500 ký tự", function () {
+  it("nhận link http/https kèm outfitDescription và từ chối scheme lạ, mô tả rỗng hoặc quá 200 ký tự", function () {
     expect(
       tryOnInputSchema.safeParse({
         personImageUrl: "http://fashionstore.web.localhost:3902/uploads/x.png",
         garmentImageUrl: "http://localhost:9000/fashionstore/garment.png",
-        prompt: "Change the white t-shirt into a black blazer",
+        outfitDescription: "a long-sleeve black blazer",
       }).success,
     ).toBe(true);
     expect(
       tryOnInputSchema.safeParse({
         personImageUrl: "ftp://assets.test/person.png",
         garmentImageUrl: "https://assets.test/garment.png",
-        prompt: "Change the top",
+        outfitDescription: "a black blazer",
       }).success,
     ).toBe(false);
     expect(
       tryOnInputSchema.safeParse({
         personImageUrl: "https://assets.test/person.png",
         garmentImageUrl: "https://assets.test/garment.png",
-        prompt: "",
+        outfitDescription: "",
       }).success,
     ).toBe(false);
     expect(
       tryOnInputSchema.safeParse({
         personImageUrl: "https://assets.test/person.png",
         garmentImageUrl: "https://assets.test/garment.png",
-        prompt: "a".repeat(501),
+        outfitDescription: "a".repeat(201),
       }).success,
     ).toBe(false);
     expect(
       tryOnInputSchema.safeParse({
         personImageUrl: "https://assets.test/person.png",
         garmentImageUrl: "https://assets.test/garment.png",
-        prompt: "a".repeat(500),
+        outfitDescription: "a".repeat(200),
       }).success,
     ).toBe(true);
+    expect(
+      tryOnInputSchema.safeParse({
+        personImageUrl: "https://assets.test/person.png",
+        garmentImageUrl: "https://assets.test/garment.png",
+        outfitDescription: "a black blazer",
+        extraRequest: "Keep the jeans they are wearing.",
+      }).success,
+    ).toBe(true);
+    expect(
+      tryOnInputSchema.safeParse({
+        personImageUrl: "https://assets.test/person.png",
+        garmentImageUrl: "https://assets.test/garment.png",
+        outfitDescription: "a black blazer",
+        extraRequest: "a".repeat(151),
+      }).success,
+    ).toBe(false);
   });
 });
 
@@ -132,7 +148,7 @@ describe("createTryOnTool", function () {
     vi.stubEnv("VTON_API_KEY", "test-key-123");
   });
 
-  it("fetch ảnh khách + garment dạng File, gọi /process_images với image_paths + prompt rồi upload kết quả lên S3", async function () {
+  it("fetch ảnh khách + garment dạng File, gọi /process_images với image_paths + outfit_description + extra_request rồi upload kết quả lên S3", async function () {
     const mockFetch = stubFetch();
     vtonApp({
       data: [[{ image: { url: "http://localhost:10200/file=out.png" }, caption: null }]],
@@ -157,13 +173,18 @@ describe("createTryOnTool", function () {
     ]);
     expect(mockPredict).toHaveBeenCalledWith(
       "/process_images",
-      expect.objectContaining({ prompt: validInput().prompt }),
+      expect.objectContaining({
+        outfit_description: validInput().outfitDescription,
+        extra_request: "",
+      }),
     );
     const predictInput = mockPredict.mock.calls[0][1] as {
       image_paths: unknown[];
-      prompt: string;
+      outfit_description: string;
+      extra_request: string;
     };
-    expect(predictInput.prompt).toBe(validInput().prompt);
+    expect(predictInput.outfit_description).toBe(validInput().outfitDescription);
+    expect(predictInput.extra_request).toBe("");
     expect(predictInput.image_paths).toHaveLength(2);
     const personFile = predictInput.image_paths[0] as File;
     const garmentFile = predictInput.image_paths[1] as File;
@@ -177,6 +198,26 @@ describe("createTryOnTool", function () {
     expect(result).toEqual({
       image: { key: "tryon/abc.png", url: "https://assets.test/tryon/abc.png" },
     });
+  });
+
+  it("truyền extraRequest vào payload extra_request khi khách muốn giữ một phần đồ đang mặc", async function () {
+    stubFetch();
+    vtonApp({
+      data: [[{ image: { url: "http://localhost:10200/file=out.png" }, caption: null }]],
+    });
+    mockUpload.mockResolvedValue({
+      key: "tryon/abc.png",
+      url: "https://assets.test/tryon/abc.png",
+    });
+    const tool = createTryOnTool();
+
+    await tool.execute(
+      { ...validInput(), extraRequest: "Keep the jeans they are wearing." },
+      executeOptions(),
+    );
+
+    const predictInput = mockPredict.mock.calls[0][1] as { extra_request: string };
+    expect(predictInput.extra_request).toBe("Keep the jeans they are wearing.");
   });
 
   it("dùng VTON_API_URL khi env được cấu hình và fallback mặc định khi rỗng", async function () {
@@ -333,7 +374,7 @@ describe("createTryOnTool", function () {
       {
         personImageUrl: "https://assets.test/person.webp",
         garmentImageUrl: "https://assets.test/garment.gif",
-        prompt: "Change the full outfit into the garment from the second image",
+        outfitDescription: "a long flowy red dress",
       },
       executeOptions(),
     );
@@ -347,7 +388,7 @@ describe("createTryOnTool", function () {
       {
         personImageUrl: "https://assets.test/person.webp",
         garmentImageUrl: "https://assets.test/garment-notype",
-        prompt: "Change the bottom wear",
+        outfitDescription: "blue straight-leg jeans",
       },
       executeOptions(),
     );
