@@ -21,20 +21,16 @@ const SAFE_UPSTREAM_MESSAGES = new Set([
 ]);
 
 /** Prompt trực tiếp hoàn chỉnh gửi thẳng cho server vton cho từng mode của trang
- *  /try-on — server dùng nguyên văn, không ghép template. Câu phải theo ĐÚNG mẫu
- *  caption mà LoRA outfit-swap được train (caption dropout 0): "Dress the person
- *  in image 1 in the <trang phục vài từ> shown in image 2. Keep their face, hair,
- *  hands, pose and the background exactly the same." — lệch mẫu này (vd "Replace
- *  X with Y", mệnh đề giữ đồ giữa câu) là LoRA mất tác dụng giữ khung hình và
- *  model kéo camera zoom-out cho vừa trang phục. Ý giữ đồ cũ/thay toàn bộ là
- *  MỘT câu ngắn đặt CUỐI — đã được đo chạy đúng trên LoRA step 1000 ("Keep their
- *  own shoes and legwear." / "Replace everything they wear."). Mode top/bottom
- *  giữ phần đồ khách không thử; extraRequest của khách (nếu có) được nối vào sau. */
+ *  /try-on — server dùng nguyên văn, không ghép template. Chỉ MỘT câu "Replace X
+ *  in the first picture with Y in the second picture" đơn giản: đã đo chạy thật,
+ *  các mệnh đề "Keep their face/hair/hands/pose/background" + "Keep their own
+ *  shoes..." kiểu caption LoRA cũ khiến model hiểu nhầm — vẽ thừa chân/giày và
+ *  bịa thêm chi tiết, nên đã bỏ hẳn (2026-12-25). extraRequest của khách (nếu có)
+ *  được nối vào sau prompt của mode. */
 export const MODE_PROMPTS: Record<TryOnMode, string> = {
-  top: "Dress the person in image 1 in the top shown in image 2. Keep their face, hair, hands, pose and the background exactly the same. Keep their own shoes and legwear.",
-  bottom:
-    "Dress the person in image 1 in the bottom wear shown in image 2. Keep their face, hair, hands, pose and the background exactly the same. Keep their own top and shoes.",
-  full: "Dress the person in image 1 in the outfit shown in image 2. Keep their face, hair, hands, pose and the background exactly the same. Replace everything they wear.",
+  top: "Replace the top clothes in the first picture with the clothes in the second picture.",
+  bottom: "Replace the bottom clothes in the first picture with the clothes in the second picture.",
+  full: "Replace all the clothes in the first picture with the outfit in the second picture.",
 };
 
 const MAX_PERSON_IMAGE_BYTES = 15 * 1024 * 1024;
