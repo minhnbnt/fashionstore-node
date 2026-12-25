@@ -121,13 +121,13 @@ describe("MODE_PROMPTS", function () {
     const entries = Object.entries(MODE_PROMPTS);
     expect(entries).toHaveLength(3);
     expect(MODE_PROMPTS.top).toBe(
-      "Dress the person in image 1 in the top shown in image 2. Keep their face, hair, hands, pose and the background exactly the same. Keep their own shoes and legwear.",
+      "Replace the top clothes in the first picture with the clothes in the second picture.",
     );
     expect(MODE_PROMPTS.bottom).toBe(
-      "Dress the person in image 1 in the bottom wear shown in image 2. Keep their face, hair, hands, pose and the background exactly the same. Keep their own top and shoes.",
+      "Replace the bottom clothes in the first picture with the clothes in the second picture.",
     );
     expect(MODE_PROMPTS.full).toBe(
-      "Dress the person in image 1 in the outfit shown in image 2. Keep their face, hair, hands, pose and the background exactly the same. Replace everything they wear.",
+      "Replace all the clothes in the first picture with the outfit in the second picture.",
     );
   });
 });

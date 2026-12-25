@@ -30,7 +30,7 @@ function validInput() {
     personImageUrl: "https://assets.test/person.png",
     garmentImageUrl: "https://assets.test/garment.jpg",
     prompt:
-      "Dress the person in image 1 in the black long-sleeve blazer shown in image 2. Keep their face, hair, hands, pose and the background exactly the same.",
+      "Replace the clothes in the first picture with the black long-sleeve blazer in the second picture.",
   };
 }
 
@@ -94,14 +94,14 @@ describe("tryOnInputSchema", function () {
       tryOnInputSchema.safeParse({
         personImageUrl: "http://fashionstore.web.localhost:3902/uploads/x.png",
         garmentImageUrl: "http://localhost:9000/fashionstore/garment.png",
-        prompt: "Dress the person in image 1 in the outfit shown in image 2.",
+        prompt: "Replace the clothes in the first picture with the outfit in the second picture.",
       }).success,
     ).toBe(true);
     expect(
       tryOnInputSchema.safeParse({
         personImageUrl: "ftp://assets.test/person.png",
         garmentImageUrl: "https://assets.test/garment.png",
-        prompt: "Dress the person in image 1 in the outfit shown in image 2.",
+        prompt: "Replace the clothes in the first picture with the outfit in the second picture.",
       }).success,
     ).toBe(false);
     expect(
@@ -336,7 +336,8 @@ describe("createTryOnTool", function () {
       {
         personImageUrl: "https://assets.test/person.webp",
         garmentImageUrl: "https://assets.test/garment.gif",
-        prompt: "Dress the person in image 1 in the long flowy red dress shown in image 2.",
+        prompt:
+          "Replace the clothes in the first picture with the long flowy red dress in the second picture.",
       },
       executeOptions(),
     );
@@ -350,7 +351,8 @@ describe("createTryOnTool", function () {
       {
         personImageUrl: "https://assets.test/person.webp",
         garmentImageUrl: "https://assets.test/garment-notype",
-        prompt: "Dress the person in image 1 in the blue straight-leg jeans shown in image 2.",
+        prompt:
+          "Replace the clothes in the first picture with the blue straight-leg jeans in the second picture.",
       },
       executeOptions(),
     );

@@ -66,7 +66,7 @@ export const tryOnInputSchema = z.object({
     .min(1)
     .max(350)
     .describe(
-      "Câu lệnh trực tiếp HOÀN CHỈNH bằng TIẾNG ANH gửi thẳng cho model, viết theo ĐÚNG mẫu cố định: 'Dress the person in image 1 in the <mô tả trang phục vài từ> shown in image 2. Keep their face, hair, hands, pose and the background exactly the same.' — chỉ điền mô tả trang phục ở image 2, không diễn đạt lại câu. Ý muốn riêng của khách (giữ một phần đồ, thêm giày, đổi chi tiết...) là MỘT câu ngắn nối ở CUỐI, ví dụ 'Keep their own shoes and legwear.' hoặc 'Replace everything they wear.' Ví dụ hoàn chỉnh: 'Dress the person in image 1 in the black long-sleeve blazer shown in image 2. Keep their face, hair, hands, pose and the background exactly the same. Keep their own shoes and legwear.'",
+      "Câu lệnh trực tiếp HOÀN CHỈNH bằng TIẾNG ANH gửi thẳng cho model, viết theo ĐÚNG mẫu cố định: 'Replace the clothes in the first picture with the <mô tả trang phục vài từ> in the second picture.' — chỉ điền mô tả trang phục, không diễn đạt lại câu, KHÔNG tự thêm mệnh đề giữ nền/giày/chân. Chỉ khi khách yêu cầu đích danh (vd giữ quần jean, thêm giày) mới nối MỘT câu ngắn ở CUỐI, ví dụ 'Keep their own jeans.' Ví dụ hoàn chỉnh: 'Replace the clothes in the first picture with the black long-sleeve blazer in the second picture.'",
     ),
 });
 
@@ -172,14 +172,14 @@ export async function createTryOnImage(
 
 /** Tool tạo ảnh thử đồ ảo qua server vton-ai local (Gradio API): ghép ảnh khách đính kèm
  *  (gửi trước) với ảnh trang phục của sản phẩm (gửi sau). prompt là câu lệnh trực tiếp
- *  hoàn chỉnh bằng TIẾNG ANH theo đúng mẫu cố định nêu trong schema — model tự điền
- *  mô tả trang phục từ thông tin sản phẩm/ảnh đã xem qua readImage, ý muốn riêng của
- *  khách là một câu ngắn ở cuối. Tool chỉ tạo và lưu ảnh, khách không thấy gì —
- *  muốn hiện kết quả thì model gọi tiếp showImage. */
+ *  hoàn chỉnh bằng TIẾNG ANH theo đúng mẫu "Replace..." nêu trong schema — model tự điền
+ *  mô tả trang phục từ thông tin sản phẩm/ảnh đã xem qua readImage, không tự thêm mệnh đề
+ *  giữ nền/giày; ý muốn riêng của khách (nếu có) là một câu ngắn ở cuối. Tool chỉ tạo và
+ *  lưu ảnh, khách không thấy gì — muốn hiện kết quả thì model gọi tiếp showImage. */
 export function createTryOnTool() {
   return tool({
     description:
-      "Tạo ảnh thử đồ ảo qua vton-ai: ghép ảnh khách đính kèm (gửi trước) với ảnh trang phục của sản phẩm (gửi sau). prompt là câu lệnh trực tiếp hoàn chỉnh bằng TIẾNG ANH viết theo đúng mẫu cố định nêu trong mô tả schema (mô tả trang phục vài từ, ý muốn riêng của khách là một câu ngắn ở cuối). Tool chỉ tạo và lưu ảnh, khách không thấy gì; sau khi tạo xong cần gọi showImage để hiện ảnh kết quả cho khách.",
+      "Tạo ảnh thử đồ ảo qua vton-ai: ghép ảnh khách đính kèm (gửi trước) với ảnh trang phục của sản phẩm (gửi sau). prompt là câu lệnh trực tiếp hoàn chỉnh bằng TIẾNG ANH viết theo đúng mẫu cố định nêu trong mô tả schema (chỉ điền mô tả trang phục vài từ). Tool chỉ tạo và lưu ảnh, khách không thấy gì; sau khi tạo xong cần gọi showImage để hiện ảnh kết quả cho khách.",
     inputSchema: tryOnInputSchema,
     execute: async function (input): Promise<TryOnToolOutput> {
       const personBlob = await fetchImageBlob(
