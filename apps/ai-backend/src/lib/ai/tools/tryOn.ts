@@ -61,19 +61,12 @@ export const tryOnInputSchema = z.object({
   garmentImageUrl: httpImage(
     "Link ảnh garment thử đồ của sản phẩm, lấy từ getProductDetail (garmentUrl) hoặc ảnh trang phục khách cung cấp",
   ),
-  outfitDescription: z
+  prompt: z
     .string()
     .min(1)
-    .max(200)
+    .max(350)
     .describe(
-      "Mô tả ngắn trang phục cần mặc bằng TIẾNG ANH (vài từ): màu, độ dài tay, kiểu cổ, cúc/khóa, họa tiết. Ví dụ: 'a long-sleeve black blazer'. ĐỪNG viết chỉ dẫn giữ dáng người/nền/quần áo cũ — server tự xử lý phần đó.",
-    ),
-  extraRequest: z
-    .string()
-    .max(150)
-    .optional()
-    .describe(
-      "Chỉ dùng khi khách muốn giữ một phần đồ đang mặc, viết tiếng Anh. Ví dụ: 'Keep the jeans they are wearing.' Bỏ trống khi khách thay toàn bộ trang phục.",
+      "Câu lệnh trực tiếp HOÀN CHỈNH bằng TIẾNG ANH gửi thẳng cho model: thay đồ của người trong image 1 bằng trang phục ở image 2, giữ nguyên mặt/tóc/dáng người và nền; ý muốn riêng của khách (giữ một phần đồ, thêm giày, đổi chi tiết...) gộp luôn vào cùng câu này. Ví dụ: 'Dress the person in image 1 in the black long-sleeve blazer shown in image 2. Keep their face, hair, hands, pose and the background exactly the same.'",
     ),
 });
 
@@ -137,15 +130,15 @@ function extractResultUrl(data: unknown, baseUrl: string): string {
   throw new Error(FAILED_MESSAGE);
 }
 
-/** Lõi tạo ảnh thử đồ: gửi 2 File (ảnh người trước, ảnh trang phục sau) kèm mô tả
- *  trang phục tới server vton Gradio rồi upload ảnh kết quả lên S3. Server tự ghép
- *  prompt theo template LoRA được train — extraRequest là câu bổ sung, rỗng =
- *  server thay toàn bộ trang phục. Dùng chung cho tool chat và route POST /api/try-on. */
+/** Lõi tạo ảnh thử đồ: gửi 2 File (ảnh người trước, ảnh trang phục sau) kèm prompt
+ *  trực tiếp tới server vton Gradio rồi upload ảnh kết quả lên S3. Prompt là câu
+ *  lệnh hoàn chỉnh, server dùng nguyên văn — không ghép template. Route POST
+ *  /api/try-on tự ghép prompt theo mode + chỉ dẫn thêm của khách; tool chat nhận
+ *  prompt do model soạn. */
 export async function createTryOnImage(
   personFile: File,
   garmentFile: File,
-  outfitDescription: string,
-  extraRequest?: string,
+  prompt: string,
 ): Promise<TryOnToolOutput> {
   const { Client } = await import("@gradio/client");
   let resultUrl: string;
@@ -153,8 +146,7 @@ export async function createTryOnImage(
     const app = await Client.connect(resolveVtonApiUrl(), resolveVtonAuthOptions());
     const result = await app.predict("/process_images", {
       image_paths: [personFile, garmentFile],
-      outfit_description: outfitDescription,
-      extra_request: extraRequest ?? "",
+      prompt,
     });
     resultUrl = extractResultUrl(result.data, resolveVtonApiUrl());
   } catch (error) {
@@ -178,12 +170,15 @@ export async function createTryOnImage(
   return { image: { key: uploaded.key, url: uploaded.url } };
 }
 
-/** Tool tạo ảnh thử đồ ảo qua server vton-ai local (Gradio API): chỉ xử lý và lưu ảnh lên S3,
+/** Tool tạo ảnh thử đồ ảo qua server vton-ai local (Gradio API): ghép ảnh khách đính kèm
+ *  (gửi trước) với ảnh trang phục của sản phẩm (gửi sau). prompt là câu lệnh trực tiếp
+ *  hoàn chỉnh bằng TIẾNG ANH — model tự soạn từ thông tin sản phẩm/ảnh đã xem qua
+ *  readImage, gộp cả ý muốn riêng của khách vào cùng một câu. Tool chỉ tạo và lưu ảnh,
  *  khách không thấy gì — muốn hiện kết quả thì model gọi tiếp showImage. */
 export function createTryOnTool() {
   return tool({
     description:
-      "Tạo ảnh thử đồ ảo qua vton-ai: ghép ảnh khách đính kèm (gửi trước) với ảnh trang phục của sản phẩm (gửi sau). outfitDescription là mô tả ngắn trang phục bằng TIẾNG ANH lấy từ thông tin sản phẩm hoặc ảnh đã xem qua readImage; khi khách muốn giữ một phần đồ đang mặc thì điền thêm extraRequest. Tool chỉ tạo và lưu ảnh, khách không thấy gì; sau khi tạo xong cần gọi showImage để hiện ảnh kết quả cho khách.",
+      "Tạo ảnh thử đồ ảo qua vton-ai: ghép ảnh khách đính kèm (gửi trước) với ảnh trang phục của sản phẩm (gửi sau). prompt là câu lệnh trực tiếp hoàn chỉnh bằng TIẾNG ANH, soạn từ thông tin sản phẩm hoặc ảnh đã xem qua readImage và gộp cả ý muốn riêng của khách. Tool chỉ tạo và lưu ảnh, khách không thấy gì; sau khi tạo xong cần gọi showImage để hiện ảnh kết quả cho khách.",
     inputSchema: tryOnInputSchema,
     execute: async function (input): Promise<TryOnToolOutput> {
       const personBlob = await fetchImageBlob(
@@ -197,7 +192,7 @@ export function createTryOnTool() {
 
       const personFile = blobToImageFile(personBlob, "person");
       const garmentFile = blobToImageFile(garmentBlob, "garment");
-      return createTryOnImage(personFile, garmentFile, input.outfitDescription, input.extraRequest);
+      return createTryOnImage(personFile, garmentFile, input.prompt);
     },
   });
 }

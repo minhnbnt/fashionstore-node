@@ -20,16 +20,19 @@ const SAFE_UPSTREAM_MESSAGES = new Set([
   "Không tải được ảnh kết quả thử đồ, vui lòng thử lại sau.",
 ]);
 
-/** Slot mô tả trang phục + câu bổ sung theo template prompt của server vton, cho
- *  từng mode của trang /try-on. Mode top/bottom giữ phần đồ khách không thử;
- *  server ghép 2 chuỗi này thành prompt hoàn chỉnh theo template LoRA. */
-export const MODE_OPTIONS: Record<TryOnMode, { outfit: string; extra: string }> = {
-  top: { outfit: "the top", extra: "Keep the trousers or skirt and shoes they are wearing." },
-  bottom: { outfit: "the bottom wear", extra: "Keep the top and shoes they are wearing." },
-  full: { outfit: "the outfit", extra: "Replace everything they wear." },
+/** Prompt trực tiếp hoàn chỉnh gửi thẳng cho server vton cho từng mode của trang
+ *  /try-on — server dùng nguyên văn, không ghép template. Mode top/bottom giữ
+ *  phần đồ khách không thử; extraRequest của khách (nếu có) được nối vào sau. */
+export const MODE_PROMPTS: Record<TryOnMode, string> = {
+  top: "Replace the top the person in image 1 is wearing with the garment shown in image 2, and keep the trousers or skirt and shoes they are wearing. Keep their face, hair, hands, pose and the background exactly the same.",
+  bottom:
+    "Replace the trousers or skirt the person in image 1 is wearing with the garment shown in image 2, and keep the top and shoes they are wearing. Keep their face, hair, hands, pose and the background exactly the same.",
+  full: "Remove all the clothes the person in image 1 is wearing and dress them in the outfit shown in image 2. Keep their face, hair, hands, pose and the background exactly the same.",
 };
 
 const MAX_PERSON_IMAGE_BYTES = 15 * 1024 * 1024;
+
+const MAX_EXTRA_REQUEST_CHARS = 200;
 
 const tryOnRouteInputSchema = z.object({
   garmentUrl: z.url().refine(
@@ -39,6 +42,7 @@ const tryOnRouteInputSchema = z.object({
     { message: "garmentUrl chỉ nhận link ảnh http(s)." },
   ),
   mode: z.enum(["top", "bottom", "full"]),
+  extraRequest: z.string().max(MAX_EXTRA_REQUEST_CHARS).optional(),
 });
 
 const upload = multer({
@@ -86,7 +90,8 @@ function readBodyField(source: unknown, field: string): unknown {
 
 /** Đăng ký POST /api/try-on. KHÔNG tự kiểm tra Authorization: middleware /api (nếu bật)
  *  đã xác thực, cùng cơ chế với /api/chat. Input multipart: person (File ảnh),
- *  garmentUrl (http(s)), mode (top|bottom|full). Trả { image: { key, url } } ảnh S3. */
+ *  garmentUrl (http(s)), mode (top|bottom|full), extraRequest (tuỳ chọn, tối đa 200 ký tự,
+ *  nối vào sau prompt của mode). Trả { image: { key, url } } ảnh S3. */
 export function registerTryOnRoute(app: Express): void {
   app.post(
     "/api/try-on",
@@ -109,11 +114,12 @@ export function registerTryOnRoute(app: Express): void {
       const parsed = tryOnRouteInputSchema.safeParse({
         garmentUrl: readBodyField(req.body, "garmentUrl"),
         mode: readBodyField(req.body, "mode"),
+        extraRequest: readBodyField(req.body, "extraRequest"),
       });
       if (parsed.success === false) {
-        res
-          .status(400)
-          .json({ message: "garmentUrl phải là link http(s) và mode là top, bottom hoặc full." });
+        res.status(400).json({
+          message: `garmentUrl phải là link http(s), mode là top, bottom hoặc full và chỉ dẫn thêm tối đa ${MAX_EXTRA_REQUEST_CHARS} ký tự.`,
+        });
         return;
       }
 
@@ -126,13 +132,10 @@ export function registerTryOnRoute(app: Express): void {
       );
       try {
         const garmentFile = await fetchGarmentFile(parsed.data.garmentUrl);
-        const garmentOptions = MODE_OPTIONS[parsed.data.mode];
-        const result = await createTryOnImage(
-          personFile,
-          garmentFile,
-          garmentOptions.outfit,
-          garmentOptions.extra,
-        );
+        const modePrompt = MODE_PROMPTS[parsed.data.mode];
+        const extraRequest = parsed.data.extraRequest?.trim() ?? "";
+        const prompt = extraRequest !== "" ? `${modePrompt} ${extraRequest}` : modePrompt;
+        const result = await createTryOnImage(personFile, garmentFile, prompt);
         res.status(200).json(result);
       } catch (error) {
         const message =

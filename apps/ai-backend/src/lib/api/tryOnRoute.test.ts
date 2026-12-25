@@ -11,7 +11,7 @@ vi.mock("../ai/tools/tryOn", async function (importOriginal) {
   return { ...actual, createTryOnImage: mockCreateTryOnImage };
 });
 
-import { MODE_OPTIONS, registerTryOnRoute } from "./tryOnRoute";
+import { MODE_PROMPTS, registerTryOnRoute } from "./tryOnRoute";
 
 function makeApp() {
   const app = express();
@@ -75,13 +75,20 @@ function personBlob(): Blob {
   return new Blob(["person-bytes"], { type: "image/png" });
 }
 
-function makeForm(overrides?: { dropPerson?: boolean; person?: Blob }): FormData {
+function makeForm(overrides?: {
+  dropPerson?: boolean;
+  person?: Blob;
+  extraRequest?: string;
+}): FormData {
   const form = new FormData();
   if (overrides?.dropPerson !== true) {
     form.append("person", overrides?.person ?? personBlob(), "person.png");
   }
   form.append("garmentUrl", "https://assets.test/garment.jpg");
   form.append("mode", "top");
+  if (overrides?.extraRequest !== undefined) {
+    form.append("extraRequest", overrides.extraRequest);
+  }
   return form;
 }
 
@@ -109,21 +116,24 @@ function stubGarmentOk() {
   });
 }
 
-describe("MODE_OPTIONS", function () {
-  it("map mode sang slot outfit + câu extra theo template LoRA của server", function () {
-    const entries = Object.entries(MODE_OPTIONS);
+describe("MODE_PROMPTS", function () {
+  it("chứa câu prompt trực tiếp hoàn chỉnh cho từng mode, gửi thẳng cho server không qua template", function () {
+    const entries = Object.entries(MODE_PROMPTS);
     expect(entries).toHaveLength(3);
-    expect(MODE_OPTIONS.top.outfit).toBe("the top");
-    expect(MODE_OPTIONS.bottom.outfit).toBe("the bottom wear");
-    expect(MODE_OPTIONS.full.outfit).toBe("the outfit");
-    expect(MODE_OPTIONS.top.extra.toLowerCase()).toContain("trousers or skirt");
-    expect(MODE_OPTIONS.bottom.extra.toLowerCase()).toContain("top and shoes");
-    expect(MODE_OPTIONS.full.extra).toBe("Replace everything they wear.");
+    expect(MODE_PROMPTS.top).toBe(
+      "Replace the top the person in image 1 is wearing with the garment shown in image 2, and keep the trousers or skirt and shoes they are wearing. Keep their face, hair, hands, pose and the background exactly the same.",
+    );
+    expect(MODE_PROMPTS.bottom).toBe(
+      "Replace the trousers or skirt the person in image 1 is wearing with the garment shown in image 2, and keep the top and shoes they are wearing. Keep their face, hair, hands, pose and the background exactly the same.",
+    );
+    expect(MODE_PROMPTS.full).toBe(
+      "Remove all the clothes the person in image 1 is wearing and dress them in the outfit shown in image 2. Keep their face, hair, hands, pose and the background exactly the same.",
+    );
   });
 });
 
 describe("POST /api/try-on", function () {
-  it("nhận multipart person + garmentUrl + mode, gọi lõi createTryOnImage với outfit/extra theo mode và trả URL ảnh S3", async function () {
+  it("nhận multipart person + garmentUrl + mode, gọi lõi createTryOnImage với prompt trực tiếp theo mode và trả URL ảnh S3", async function () {
     stubGarmentOk();
     mockCreateTryOnImage.mockResolvedValue({
       image: { key: "tryon/abc.png", url: "https://assets.test/tryon/abc.png" },
@@ -136,10 +146,9 @@ describe("POST /api/try-on", function () {
       image: { key: "tryon/abc.png", url: "https://assets.test/tryon/abc.png" },
     });
     expect(mockCreateTryOnImage).toHaveBeenCalledTimes(1);
-    const [personFile, garmentFile, outfit, extra] = mockCreateTryOnImage.mock.calls[0] as [
+    const [personFile, garmentFile, prompt] = mockCreateTryOnImage.mock.calls[0] as [
       File,
       File,
-      string,
       string,
     ];
     expect(personFile).toBeInstanceOf(File);
@@ -148,11 +157,10 @@ describe("POST /api/try-on", function () {
     expect(garmentFile).toBeInstanceOf(File);
     expect(garmentFile.name).toBe("garment.jpg");
     expect(garmentFile.type).toBe("image/jpeg");
-    expect(outfit).toBe(MODE_OPTIONS.top.outfit);
-    expect(extra).toBe(MODE_OPTIONS.top.extra);
+    expect(prompt).toBe(MODE_PROMPTS.top);
   });
 
-  it("map đúng outfit cho từng mode bottom và full", async function () {
+  it("map đúng prompt cho từng mode bottom và full", async function () {
     stubGarmentOk();
     mockCreateTryOnImage.mockResolvedValue({
       image: { key: "tryon/abc.png", url: "https://assets.test/tryon/abc.png" },
@@ -163,11 +171,57 @@ describe("POST /api/try-on", function () {
     await fetch(routeUrl, { method: "POST", body: formWithMode("full") });
 
     expect(mockCreateTryOnImage).toHaveBeenCalledTimes(3);
-    expect(mockCreateTryOnImage.mock.calls[0]?.[2]).toBe(MODE_OPTIONS.top.outfit);
-    expect(mockCreateTryOnImage.mock.calls[1]?.[2]).toBe(MODE_OPTIONS.bottom.outfit);
-    expect(mockCreateTryOnImage.mock.calls[2]?.[2]).toBe(MODE_OPTIONS.full.outfit);
-    expect(MODE_OPTIONS.bottom.outfit).not.toBe(MODE_OPTIONS.top.outfit);
-    expect(MODE_OPTIONS.full.outfit).not.toBe(MODE_OPTIONS.top.outfit);
+    expect(mockCreateTryOnImage.mock.calls[0]?.[2]).toBe(MODE_PROMPTS.top);
+    expect(mockCreateTryOnImage.mock.calls[1]?.[2]).toBe(MODE_PROMPTS.bottom);
+    expect(mockCreateTryOnImage.mock.calls[2]?.[2]).toBe(MODE_PROMPTS.full);
+    expect(MODE_PROMPTS.bottom).not.toBe(MODE_PROMPTS.top);
+    expect(MODE_PROMPTS.full).not.toBe(MODE_PROMPTS.top);
+  });
+
+  it("khách nhập chỉ dẫn thêm thì nối extraRequest vào sau prompt của mode", async function () {
+    stubGarmentOk();
+    mockCreateTryOnImage.mockResolvedValue({
+      image: { key: "tryon/abc.png", url: "https://assets.test/tryon/abc.png" },
+    });
+
+    await fetch(routeUrl, {
+      method: "POST",
+      body: makeForm({ extraRequest: "thêm giày trắng" }),
+    });
+
+    expect(mockCreateTryOnImage).toHaveBeenCalledTimes(1);
+    const prompt = mockCreateTryOnImage.mock.calls[0]?.[2] as string;
+    expect(prompt).toBe(MODE_PROMPTS.top + " thêm giày trắng");
+  });
+
+  it("extraRequest rỗng hoặc chỉ khoảng trắng thì prompt giữ nguyên câu của mode", async function () {
+    stubGarmentOk();
+    mockCreateTryOnImage.mockResolvedValue({
+      image: { key: "tryon/abc.png", url: "https://assets.test/tryon/abc.png" },
+    });
+
+    await fetch(routeUrl, {
+      method: "POST",
+      body: makeForm({ extraRequest: "   " }),
+    });
+    await fetch(routeUrl, { method: "POST", body: makeForm() });
+
+    expect(mockCreateTryOnImage).toHaveBeenCalledTimes(2);
+    expect(mockCreateTryOnImage.mock.calls[0]?.[2]).toBe(MODE_PROMPTS.top);
+    expect(mockCreateTryOnImage.mock.calls[1]?.[2]).toBe(MODE_PROMPTS.top);
+  });
+
+  it("trả 400 khi extraRequest vượt quá 200 ký tự", async function () {
+    stubGarmentOk();
+
+    const response = await fetch(routeUrl, {
+      method: "POST",
+      body: makeForm({ extraRequest: "a".repeat(201) }),
+    });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toHaveProperty("message");
+    expect(mockCreateTryOnImage).not.toHaveBeenCalled();
   });
 
   it("trả 400 khi thiếu file person", async function () {
