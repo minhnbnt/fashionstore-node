@@ -21,13 +21,20 @@ const SAFE_UPSTREAM_MESSAGES = new Set([
 ]);
 
 /** Prompt trực tiếp hoàn chỉnh gửi thẳng cho server vton cho từng mode của trang
- *  /try-on — server dùng nguyên văn, không ghép template. Mode top/bottom giữ
- *  phần đồ khách không thử; extraRequest của khách (nếu có) được nối vào sau. */
+ *  /try-on — server dùng nguyên văn, không ghép template. Câu phải theo ĐÚNG mẫu
+ *  caption mà LoRA outfit-swap được train (caption dropout 0): "Dress the person
+ *  in image 1 in the <trang phục vài từ> shown in image 2. Keep their face, hair,
+ *  hands, pose and the background exactly the same." — lệch mẫu này (vd "Replace
+ *  X with Y", mệnh đề giữ đồ giữa câu) là LoRA mất tác dụng giữ khung hình và
+ *  model kéo camera zoom-out cho vừa trang phục. Ý giữ đồ cũ/thay toàn bộ là
+ *  MỘT câu ngắn đặt CUỐI — đã được đo chạy đúng trên LoRA step 1000 ("Keep their
+ *  own shoes and legwear." / "Replace everything they wear."). Mode top/bottom
+ *  giữ phần đồ khách không thử; extraRequest của khách (nếu có) được nối vào sau. */
 export const MODE_PROMPTS: Record<TryOnMode, string> = {
-  top: "Replace the top the person in image 1 is wearing with the garment shown in image 2, and keep the trousers or skirt and shoes they are wearing. Keep their face, hair, hands, pose and the background exactly the same.",
+  top: "Dress the person in image 1 in the top shown in image 2. Keep their face, hair, hands, pose and the background exactly the same. Keep their own shoes and legwear.",
   bottom:
-    "Replace the trousers or skirt the person in image 1 is wearing with the garment shown in image 2, and keep the top and shoes they are wearing. Keep their face, hair, hands, pose and the background exactly the same.",
-  full: "Remove all the clothes the person in image 1 is wearing and dress them in the outfit shown in image 2. Keep their face, hair, hands, pose and the background exactly the same.",
+    "Dress the person in image 1 in the bottom wear shown in image 2. Keep their face, hair, hands, pose and the background exactly the same. Keep their own top and shoes.",
+  full: "Dress the person in image 1 in the outfit shown in image 2. Keep their face, hair, hands, pose and the background exactly the same. Replace everything they wear.",
 };
 
 const MAX_PERSON_IMAGE_BYTES = 15 * 1024 * 1024;
