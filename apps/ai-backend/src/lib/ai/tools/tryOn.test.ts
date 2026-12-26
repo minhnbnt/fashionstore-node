@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import sharp from "sharp";
 
-const { mockConnect, mockPredict, mockUpload } = vi.hoisted(function () {
-  return { mockConnect: vi.fn(), mockPredict: vi.fn(), mockUpload: vi.fn() };
+const { mockConnect, mockSubmit, mockUpload } = vi.hoisted(function () {
+  return { mockConnect: vi.fn(), mockSubmit: vi.fn(), mockUpload: vi.fn() };
 });
 
 vi.mock("@gradio/client", function () {
@@ -19,7 +19,7 @@ vi.mock("../../storage/s3", function () {
   };
 });
 
-import { createTryOnTool, DEFAULT_VTON_API_URL, tryOnInputSchema } from "./tryOn";
+import { createTryOnTool, DEFAULT_VTON_API_URL, getLatestVtonEta, tryOnInputSchema } from "./tryOn";
 
 function executeOptions() {
   return { toolCallId: "tc-test", messages: [] } as never;
@@ -79,13 +79,47 @@ afterEach(function () {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   mockConnect.mockReset();
-  mockPredict.mockReset();
+  mockSubmit.mockReset();
   mockUpload.mockReset();
 });
 
-function vtonApp(predictResult: { data: unknown }) {
-  mockConnect.mockResolvedValue({ predict: mockPredict });
-  mockPredict.mockResolvedValue(predictResult);
+/** Đóng gói mảng event thành async iterator y hệt SubmitIterable của @gradio/client. */
+function asyncIterable(events: unknown[]): AsyncIterable<unknown> {
+  return {
+    [Symbol.asyncIterator]: function () {
+      let index = 0;
+      return {
+        next: function () {
+          if (index < events.length) {
+            const value = events[index];
+            index += 1;
+            return Promise.resolve({ value, done: false });
+          }
+          return Promise.resolve({ value: undefined, done: true });
+        },
+      };
+    },
+  };
+}
+
+/** Async iterator ném lỗi ngay từ event đầu — giả lập submission lỗi giữa chừng. */
+function failingIterable(error: Error): AsyncIterable<unknown> {
+  return {
+    [Symbol.asyncIterator]: function () {
+      return {
+        next: function () {
+          return Promise.reject(error);
+        },
+      };
+    },
+  };
+}
+
+function vtonApp(predictResult: { data: unknown }, statusEvents: unknown[] = []) {
+  mockConnect.mockResolvedValue({ submit: mockSubmit });
+  mockSubmit.mockReturnValue(
+    asyncIterable([...statusEvents, { type: "data", data: predictResult.data }]),
+  );
 }
 
 describe("tryOnInputSchema", function () {
@@ -156,20 +190,23 @@ describe("createTryOnTool", function () {
       "https://assets.test/garment.jpg",
       "http://localhost:10200/file=out.png",
     ]);
-    expect(mockPredict).toHaveBeenCalledWith(
+    expect(mockSubmit).toHaveBeenCalledWith(
       "/process_images",
       expect.objectContaining({
         prompt: validInput().prompt,
       }),
+      null,
+      null,
+      true,
     );
-    const predictInput = mockPredict.mock.calls[0][1] as {
+    const submitInput = mockSubmit.mock.calls[0][1] as {
       image_paths: unknown[];
       prompt: string;
     };
-    expect(predictInput.prompt).toBe(validInput().prompt);
-    expect(predictInput.image_paths).toHaveLength(2);
-    const personFile = predictInput.image_paths[0] as File;
-    const garmentFile = predictInput.image_paths[1] as File;
+    expect(submitInput.prompt).toBe(validInput().prompt);
+    expect(submitInput.image_paths).toHaveLength(2);
+    const personFile = submitInput.image_paths[0] as File;
+    const garmentFile = submitInput.image_paths[1] as File;
     expect(personFile).toBeInstanceOf(File);
     expect(personFile.name).toBe("person.png");
     expect(personFile.type).toBe("image/png");
@@ -341,7 +378,7 @@ describe("createTryOnTool", function () {
       },
       executeOptions(),
     );
-    const firstInput = mockPredict.mock.calls[0][1] as { image_paths: File[] };
+    const firstInput = mockSubmit.mock.calls[0][1] as { image_paths: File[] };
     expect(firstInput.image_paths[0].name).toBe("person.webp");
     expect(firstInput.image_paths[0].type).toBe("image/webp");
     expect(firstInput.image_paths[1].name).toBe("garment.gif");
@@ -356,7 +393,7 @@ describe("createTryOnTool", function () {
       },
       executeOptions(),
     );
-    const secondInput = mockPredict.mock.calls[1][1] as { image_paths: File[] };
+    const secondInput = mockSubmit.mock.calls[1][1] as { image_paths: File[] };
     expect(secondInput.image_paths[1].name).toBe("garment.png");
     expect(secondInput.image_paths[1].type).toBe("image/png");
   });
@@ -402,8 +439,8 @@ describe("createTryOnTool", function () {
       "Tạo ảnh thử đồ thất bại",
     );
 
-    mockConnect.mockResolvedValue({ predict: mockPredict });
-    mockPredict.mockRejectedValue(new Error("predict failed"));
+    mockConnect.mockResolvedValue({ submit: mockSubmit });
+    mockSubmit.mockReturnValue(failingIterable(new Error("predict failed")));
     await expect(tool.execute(validInput(), executeOptions())).rejects.toThrow(
       "Tạo ảnh thử đồ thất bại",
     );
@@ -472,5 +509,46 @@ describe("createTryOnTool", function () {
     const line = String(spy.mock.calls[0]?.[0]);
     expect(line).toContain("[s3]");
     expect(line).toContain("S3 bucket exploded");
+  });
+
+  it("ghi eta từ status event của Gradio — event sau ghi đè event trước", async function () {
+    stubFetch();
+    mockUpload.mockResolvedValue({
+      key: "tryon/abc.png",
+      url: "https://assets.test/tryon/abc.png",
+    });
+    const tool = createTryOnTool();
+
+    vtonApp(
+      { data: [[{ image: { url: "http://localhost:10200/file=out.png" }, caption: null }]] },
+      [
+        { type: "status", stage: "pending", eta: 90 },
+        { type: "status", stage: "generating", eta: 42.4 },
+        { type: "status", stage: "complete" },
+      ],
+    );
+    await tool.execute(validInput(), executeOptions());
+
+    const reading = getLatestVtonEta();
+    expect(reading?.etaSeconds).toBe(42.4);
+    expect(typeof reading?.updatedAt).toBe("string");
+    expect(Number.isNaN(Date.parse(reading?.updatedAt ?? ""))).toBe(false);
+  });
+
+  it("status event stage error thì ném FAILED_MESSAGE", async function () {
+    stubFetch();
+    const tool = createTryOnTool();
+
+    mockConnect.mockResolvedValue({ submit: mockSubmit });
+    mockSubmit.mockReturnValue(
+      asyncIterable([
+        { type: "status", stage: "pending", eta: 30 },
+        { type: "status", stage: "error", message: "GPU exploded" },
+      ]),
+    );
+    await expect(tool.execute(validInput(), executeOptions())).rejects.toThrow(
+      "Tạo ảnh thử đồ thất bại",
+    );
+    expect(getLatestVtonEta()?.etaSeconds).toBe(30);
   });
 });

@@ -5,6 +5,7 @@ import { registerChatRoute } from "./lib/ai/chatRoute";
 import { registerErrorMiddleware } from "./lib/http/errorHandler";
 import { registerAuth } from "./lib/auth/registerAuth";
 import { registerTryOnRoute } from "./lib/api/tryOnRoute";
+import { registerTryOnEtaRoute } from "./lib/api/tryOnEtaRoute";
 
 import { loadEnvFile } from "node:process";
 
@@ -26,6 +27,8 @@ registerAuth(app);
 registerChatRoute(app);
 
 registerTryOnRoute(app);
+
+registerTryOnEtaRoute(app);
 
 registerErrorMiddleware(app);
 
