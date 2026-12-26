@@ -79,6 +79,23 @@ export interface TryOnToolOutput {
   };
 }
 
+/** Eta gần nhất (giây) mà gradio client báo qua status event của /process_images —
+ *  GET /api/try-on/eta đọc để trả thời gian dự kiến. Chưa lần chạy nào thì null. */
+export interface VtonEtaReading {
+  etaSeconds: number;
+  updatedAt: string;
+}
+
+let latestVtonEta: VtonEtaReading | null = null;
+
+export function getLatestVtonEta(): VtonEtaReading | null {
+  return latestVtonEta;
+}
+
+function recordVtonEta(seconds: number): void {
+  latestVtonEta = { etaSeconds: seconds, updatedAt: new Date().toISOString() };
+}
+
 /** Gradio đôi khi chỉ trả path file cục bộ thay vì url hoàn chỉnh. */
 function gradioPathToUrl(rawPath: string, baseUrl: string): string {
   return baseUrl.replace(/\/+$/, "") + "/gradio_api/file=" + rawPath.replace(/^\/+/, "");
@@ -134,7 +151,8 @@ function extractResultUrl(data: unknown, baseUrl: string): string {
  *  trực tiếp tới server vton Gradio rồi upload ảnh kết quả lên S3. Prompt là câu
  *  lệnh hoàn chỉnh, server dùng nguyên văn — không ghép template. Route POST
  *  /api/try-on tự ghép prompt theo mode + chỉ dẫn thêm của khách; tool chat nhận
- *  prompt do model soạn. */
+ *  prompt do model soạn. Trong lúc chạy, eta từ status event của gradio được ghi
+ *  lại cho route GET /api/try-on/eta. */
 export async function createTryOnImage(
   personFile: File,
   garmentFile: File,
@@ -144,11 +162,39 @@ export async function createTryOnImage(
   let resultUrl: string;
   try {
     const app = await Client.connect(resolveVtonApiUrl(), resolveVtonAuthOptions());
-    const result = await app.predict("/process_images", {
-      image_paths: [personFile, garmentFile],
-      prompt,
-    });
-    resultUrl = extractResultUrl(result.data, resolveVtonApiUrl());
+    // submit thay vì predict: predict() nội bộ cũng chạy submit(all_events) nhưng
+    // vứt status event — eta chỉ nằm ở đó. Hành vi kết quả/error giữ y hệt predict.
+    const submission = app.submit(
+      "/process_images",
+      {
+        image_paths: [personFile, garmentFile],
+        prompt,
+      },
+      null,
+      null,
+      true,
+    );
+    let resultData: unknown;
+    for await (const message of submission) {
+      if (message.type === "status") {
+        if (typeof message.eta === "number") {
+          recordVtonEta(message.eta);
+        }
+        if (message.stage === "error") {
+          // Y hệt predict(): ném message gốc từ status, catch phía dưới đổi
+          // thành FAILED_MESSAGE để không lộ chi tiết server ra ngoài.
+          const detail =
+            typeof message.message === "string"
+              ? message.message
+              : (message.message && JSON.stringify(message.message)) || undefined;
+          throw new Error(detail || "gradio job failed");
+        }
+      }
+      if (message.type === "data") {
+        resultData = message.data;
+      }
+    }
+    resultUrl = extractResultUrl(resultData, resolveVtonApiUrl());
   } catch (error) {
     logError("vton", `predict on ${resolveVtonApiUrl()} failed`, error);
     throw new Error(FAILED_MESSAGE);
